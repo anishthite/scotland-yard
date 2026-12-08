@@ -1,43 +1,64 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-test('plays the opening fugitive move and saves the game', async ({ page }) => {
+/** Make one move, choosing the first way there if asked. */
+async function move(page: Page) {
+  await expect(page.locator('.prompt.thief, .prompt.squad, .ending').first()).toBeVisible()
+  if (await page.locator('.ending').count()) return
+  await page.locator('[data-station]').first().click()
+  if (await page.locator('.ways').count()) await page.locator('.ways .ride').first().click()
+}
+
+let errors: string[]
+test.beforeEach(async ({ page }) => {
+  errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: /city is a maze/i })).toBeVisible()
-  await page.getByRole('button', { name: /begin pursuit/i }).click()
-  await expect(page.getByText(/choose any connected/i)).toBeVisible()
-  await page.locator('[aria-label^="Move to station"]').first().click()
-  await page.locator('.move-option').first().click()
-  await expect(page.getByText('1 / 22')).toBeVisible()
-  await page.getByRole('button', { name: /save & exit/i }).click()
-  await expect(page.getByText(/case in progress/i)).toBeVisible()
+})
+test.afterEach(() => expect(errors).toEqual([]))
+
+test('thief: two clicks to the first move, and the game survives a reload', async ({ page }) => {
+  await page.getByRole('button', { name: /Play the thief/ }).click()
+  await move(page)
+  await expect(page.locator('.tickets li')).toHaveCount(1)
+  await page.reload()
+  await page.getByRole('button', { name: /Carry on/ }).click()
+  await expect(page.locator('.tickets li')).toHaveCount(1)
 })
 
-test('starts as lead detective and receives a bot fugitive clue', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: /lead detective/i }).click()
-  await page.getByRole('button', { name: /begin pursuit/i }).click()
-  await expect(page.getByText(/select a highlighted station/i)).toBeVisible({ timeout: 8_000 })
-  await expect(page.locator('.travel-slot.filled')).toHaveCount(1)
-  await expect(page.locator('[aria-label^="Move to station"]').first()).toBeVisible()
+test('thief: smoke hides the ticket and dash gives a second move', async ({ page }) => {
+  await page.getByRole('button', { name: /Play the thief/ }).click()
+  await page.getByRole('button', { name: /^Smoke/ }).click()
+  await page.getByRole('button', { name: /^Dash/ }).click()
+  await page.locator('[data-station]').first().click()
+  await expect(page.locator('.tickets li').first()).toBeVisible()
+  await expect(page.locator('.prompt')).toContainText('second move')
 })
 
-test('completes both legs of a human double move before bots respond', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: /begin pursuit/i }).click()
-  await page.getByRole('button', { name: /use double move/i }).click()
-  await page.locator('[aria-label^="Move to station"]').first().click()
-  await page.locator('.move-option').first().click()
-  await expect(page.getByText(/second leg required/i)).toBeVisible()
-  await page.locator('[aria-label^="Move to station"]').first().click()
-  await page.locator('.move-option').first().click()
-  await expect(page.getByText('2 / 22')).toBeVisible()
+test('squad: cameras, every detective, then the thief replies', async ({ page }) => {
+  await page.getByRole('button', { name: /Run the squad/ }).click()
+  await expect(page.locator('.prompt')).toContainText('Move detective 1')
+  await page.getByRole('button', { name: /^Cameras/ }).click()
+  await page.locator('[data-station="Soho"]').click()
+  await expect(page.locator('.prompt')).toContainText(/Soho/)
+  for (const n of [1, 2, 3, 4]) {
+    if (await page.locator('.ending').count()) return
+    await expect(page.locator('.prompt')).toContainText(`Move detective ${n}`)
+    await page.locator('[data-station]').first().click()
+  }
 })
 
-test('keeps the core briefing and board usable on a phone viewport', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: /city is a maze/i })).toBeVisible()
-  await page.getByRole('button', { name: /begin pursuit/i }).click()
-  await expect(page.locator('.map-card')).toBeVisible()
-  await expect(page.locator('[aria-label^="Move to station"]').first()).toBeVisible()
+test('giving up shows the ending and the route', async ({ page }) => {
+  await page.getByRole('button', { name: /Play the thief/ }).click()
+  await page.getByRole('button', { name: 'Give up' }).click()
+  await page.getByRole('button', { name: 'Really give up?' }).click()
+  await expect(page.getByRole('heading', { name: 'Case closed' })).toBeVisible()
+  await page.getByRole('button', { name: 'Play again' }).click()
+  await expect(page.locator('.prompt')).toContainText('Your move')
+})
+
+test('phone: nothing scrolls and stations can be tapped', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.getByRole('button', { name: /Play the thief/ }).click()
+  await move(page)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
 })

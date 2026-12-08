@@ -1,0 +1,265 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { exitsOpen, type Game } from './game/engine'
+import { at, DIST, EDGES, LINKS, STATIONS, THAMES, type Edge } from './game/map'
+
+const WORLD = { x: -30, y: 0, w: 1250, h: 800 }
+interface View { cx: number; cy: number; w: number }
+
+/** Smooth curve through points (Catmull-Rom as beziers). */
+function curve(pts: [number, number][]) {
+  let d = `M${pts[0]}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [p0, p1, p2, p3] = [pts[i - 1] ?? pts[i], pts[i], pts[i + 1], pts[i + 2] ?? pts[i + 1]]
+    d += `C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2}`
+  }
+  return d
+}
+const RIVER = curve([[-900, 600], [-500, 590], [-260, 600], [-120, 590], ...THAMES, [1340, 385], [1500, 360], [1800, 370], [2100, 350]])
+const FERRY_VIA: Record<string, [number, number]> = {
+  [`${at('Putney')}`]: [190, 660], [`${at('Chelsea')}`]: [450, 655], [`${at('Westminster')}`]: [650, 370], [`${at('Tower Hill')}`]: [1020, 440],
+}
+
+function edgePath(e: Edge) {
+  const a = STATIONS[e.a]
+  const b = STATIONS[e.b]
+  if (e.ride === 'ferry') return `M${a.x},${a.y}Q${FERRY_VIA[e.a]} ${b.x},${b.y}`
+  if (e.ride === 'cab') return `M${a.x},${a.y}L${b.x},${b.y}`
+  // Bow buses and tubes to opposite sides so routes that share a street stay readable.
+  const len = Math.hypot(b.x - a.x, b.y - a.y)
+  const flip = a.x < b.x ? 1 : -1
+  const bow = (e.ride === 'bus' ? 0.09 : -0.07) * len * flip
+  const mx = (a.x + b.x) / 2 - ((b.y - a.y) / len) * bow
+  const my = (a.y + b.y) / 2 + ((b.x - a.x) / len) * bow
+  return `M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}`
+}
+const ORDER = { cab: 0, ferry: 1, bus: 2, tube: 3 }
+const ROUTES = [...EDGES].sort((p, q) => ORDER[p.ride] - ORDER[q.ride]).map((e) => ({ ...e, d: edgePath(e) }))
+const HUBS = new Set(STATIONS.filter((s) => LINKS[s.id].some((l) => l.ride === 'tube')).map((s) => s.id))
+const STOPS = new Set(STATIONS.filter((s) => LINKS[s.id].some((l) => l.ride === 'bus')).map((s) => s.id))
+
+/** The streets never change, so they are drawn once. */
+function Streets() {
+  return useMemo(() => (
+    <g aria-hidden="true">
+      <g className="park">
+        <path d="M335 340q35-22 78-6l4 62q-40 20-84 6z" />
+        <path d="M440 120q38-22 62 4l4 62q-30 24-58 2z" />
+        <path d="M395 15q50-22 92 4l-10 26q-40 20-76 0z" />
+        <path d="M1105 615q52-8 78 26l-22 46q-40 8-64-26z" />
+        <path d="M335 650q20-18 36 0l-2 36q-20 12-38-4z" />
+        <path d="M960 85q52-30 76 8l-8 42q-40 18-66-8z" />
+      </g>
+      <path className="river" d={RIVER} />
+      {ROUTES.map((r, i) => <path key={i} className={`route ${r.ride}`} d={r.d} />)}
+    </g>
+  ), [])
+}
+
+const pos = (station: number) => ({ transform: `translate(${STATIONS[station].x}px, ${STATIONS[station].y}px)` })
+
+export interface BoardProps {
+  game: Game
+  legal: number[]
+  origin: number | null
+  picked: number | null
+  aiming: boolean
+  showBelief: boolean
+  trail: number[] | null
+  thiefAt: number | null
+  still?: boolean
+  onPick: (station: number) => void
+}
+
+export function Board({ game, legal, origin, picked, aiming, showBelief, trail, thiefAt, still = false, onPick }: BoardProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ w: 1000, h: 700 })
+  const [view, setView] = useState<View | null>(null) // null means "show all of London"
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const dragged = useRef(false)
+
+  useLayoutEffect(() => {
+    const el = box.current!
+    const measure = () => setSize({ w: el.clientWidth || 1, h: el.clientHeight || 1 })
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const aspect = size.w / size.h
+  const fitW = Math.max(WORLD.w, WORLD.h * aspect)
+  const small = size.w < 760
+  const over = game.result !== null
+  const whole: View = { cx: WORLD.x + WORLD.w / 2, cy: WORLD.y + WORLD.h / 2, w: fitW }
+  const v = view ?? whole
+
+  const clamp = useCallback((n: View): View => {
+    const w = Math.min(fitW, Math.max(320, n.w))
+    return {
+      w,
+      cx: Math.min(WORLD.x + WORLD.w, Math.max(WORLD.x, n.cx)),
+      cy: Math.min(WORLD.y + WORLD.h, Math.max(WORLD.y, n.cy)),
+    }
+  }, [fitW])
+
+  // On a phone the whole city is too small to tap, so follow the piece that is about to move.
+  const focusKey = `${origin}|${legal.join()}|${small}|${Math.round(aspect * 20)}`
+  const follow = () => {
+    if (origin === null) return
+    const pts = [origin, ...legal].map((s) => STATIONS[s])
+    const xs = pts.map((p) => p.x)
+    const ys = pts.map((p) => p.y)
+    const [x0, x1, y0, y1] = [Math.min(...xs) - 65, Math.max(...xs) + 65, Math.min(...ys) - 60, Math.max(...ys) + 60]
+    setView(clamp({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: Math.max(x1 - x0, (y1 - y0) * aspect, 360) }))
+  }
+  useEffect(() => {
+    if (still || !small || over) setView(null)
+    else follow()
+    // `follow` only depends on what is in focusKey
+  }, [focusKey, still, over])
+
+  const unit = v.w / size.w // map units per pixel
+
+  // React attaches wheel listeners as passive, so zooming needs a native one.
+  const wheelState = useRef({ v, unit, size, clamp })
+  wheelState.current = { v, unit, size, clamp }
+  useEffect(() => {
+    const el = box.current!
+    const onWheel = (e: WheelEvent) => {
+      if (still) return
+      e.preventDefault()
+      const s = wheelState.current
+      const r = el.getBoundingClientRect()
+      const k = Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.004)
+      const dx = (e.clientX - r.left - s.size.w / 2) * s.unit
+      const dy = (e.clientY - r.top - s.size.h / 2) * s.unit
+      setView(s.clamp({ w: s.v.w * k, cx: s.v.cx + dx * (1 - k), cy: s.v.cy + dy * (1 - k) }))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [still])
+
+  const down = (e: PointerEvent) => {
+    if (still) return
+    if (pointers.current.size === 0) dragged.current = false
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  }
+  const move = (e: PointerEvent) => {
+    const prev = pointers.current.get(e.pointerId)
+    if (!prev) return
+    const now = { x: e.clientX, y: e.clientY }
+    const others = [...pointers.current].filter(([id]) => id !== e.pointerId).map(([, p]) => p)
+    if (!dragged.current && !others.length && Math.hypot(now.x - prev.x, now.y - prev.y) < 7) return
+    dragged.current = true
+    if (box.current && !box.current.hasPointerCapture(e.pointerId)) box.current.setPointerCapture(e.pointerId)
+    pointers.current.set(e.pointerId, now)
+    const k = others.length
+      ? Math.hypot(prev.x - others[0].x, prev.y - others[0].y) / Math.max(20, Math.hypot(now.x - others[0].x, now.y - others[0].y))
+      : 1
+    const share = others.length ? 0.5 : 1
+    setView((cur) => {
+      const c = cur ?? whole
+      return clamp({ w: c.w * k, cx: c.cx - (now.x - prev.x) * unit * share, cy: c.cy - (now.y - prev.y) * unit * share })
+    })
+  }
+  const up = (e: PointerEvent) => { pointers.current.delete(e.pointerId) }
+
+  const pick = (s: number) => { if (!dragged.current) onPick(s) }
+  const key = (e: KeyboardEvent, s: number) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(s) }
+  }
+
+  const legalSet = new Set(legal)
+  const occupied = new Set([...game.squad, ...(thiefAt === null ? [] : [thiefAt])])
+  const live = new Set(origin === null ? [] : legal)
+  const topBelief = Math.max(...game.belief, 0.0001)
+  const open = exitsOpen(game)
+  const isThief = game.role === 'thief'
+  const h = v.w / aspect
+
+  return (
+    <div className="board" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}>
+      <svg viewBox={`${v.cx - v.w / 2} ${v.cy - h / 2} ${v.w} ${h}`} role="group" aria-label="Map of London">
+        <Streets />
+
+        {showBelief && game.belief.map((w, s) => w > 0 && (
+          <circle key={s} className="belief" cx={STATIONS[s].x} cy={STATIONS[s].y} r={22 + 16 * Math.sqrt(w / topBelief)} opacity={0.22 + 0.4 * (w / topBelief)} />
+        ))}
+
+        {origin !== null && !aiming && ROUTES.filter((r) => (r.a === origin && live.has(r.b)) || (r.b === origin && live.has(r.a)))
+          .filter((r) => isThief || r.ride !== 'ferry')
+          .map((r, i) => <path key={i} className={`route hot ${r.ride}`} d={r.d} />)}
+
+        {trail && trail.length > 1 && (
+          <polyline className="trail" points={trail.map((s) => `${STATIONS[s].x},${STATIONS[s].y}`).join(' ')} />
+        )}
+
+        {STATIONS.map((s) => {
+          const can = legalSet.has(s.id)
+          const reach = can && isThief && !aiming && game.squad.some((d) => DIST[d][s.id] <= 1)
+          return (
+            <g
+              key={s.id}
+              className={`station${HUBS.has(s.id) ? ' hub' : ''}${STOPS.has(s.id) ? ' stop' : ''}${can ? ' can' : ''}${picked === s.id ? ' picked' : ''}`}
+              style={pos(s.id)}
+              {...(can ? {
+                role: 'button', tabIndex: 0, 'data-station': s.name,
+                'aria-label': aiming ? `Sweep cameras around ${s.name}` : `Move to ${s.name}${reach ? ', within reach of a detective' : ''}`,
+                onClick: () => pick(s.id), onKeyDown: (e: KeyboardEvent) => key(e, s.id),
+              } : {})}
+            >
+              {can && <circle className="hit" r={aiming ? 24 : 30} />}
+              {can && !aiming && <circle className="halo" r={17} />}
+              {reach && <circle className="reach" r={23} />}
+              <circle className="dot" r={HUBS.has(s.id) ? 9 : 7} />
+              <text y={can && !aiming ? 38 : occupied.has(s.id) ? 35 : 24}>{s.name}</text>
+            </g>
+          )
+        })}
+
+        {game.exits.map((e) => (
+          <g key={e.at} className={`exit${open ? ' open' : ''}`} style={pos(e.at)} aria-label={`Getaway at ${STATIONS[e.at].name}: ${e.name}`}>
+            <g transform={`translate(${STATIONS[e.at].x < 130 ? 30 : STATIONS[e.at].x > 1070 ? -20 : 0} ${STATIONS[e.at].y < 60 ? 50 : -28})`}>
+              <rect x={-e.name.length * 4.3 - 12} y={-13} width={e.name.length * 8.6 + 24} height={25} rx={4} />
+              <text y={5}>{e.name}</text>
+            </g>
+          </g>
+        ))}
+
+        {game.treasures.map((t) => (
+          <g key={t.at} className={`treasure${t.taken ? ' taken' : ''}`} style={pos(t.at)} aria-label={`${t.name}, £${t.value} million, ${STATIONS[t.at].name}${t.taken ? ', stolen' : ''}`}>
+            <path d="M0-12L-17-31L-10-42H10L17-31Z" />
+            <text y={-25}>{t.taken ? '✕' : `£${t.value}m`}</text>
+          </g>
+        ))}
+
+        {!isThief && !trail && !game.result && (
+          <g className="ghost" style={pos(game.lastSeen.at)}><circle r={19} /><text y={-25}>Last seen</text></g>
+        )}
+
+        {game.squad.map((s, i) => (
+          <g key={i} className={`cop${!isThief && game.phase === 'squad' && i === game.cursor ? ' active' : ''}`} style={pos(s)} aria-label={`Detective ${i + 1} at ${STATIONS[s].name}`}>
+            <path d="M0 19C-12 13-16 5-16-12Q-7-12 0-18Q7-12 16-12C16 5 12 13 0 19Z" />
+            <text y={6}>{i + 1}</text>
+          </g>
+        ))}
+
+        {thiefAt !== null && (
+          <g className="thief" style={pos(thiefAt)} aria-label={`Thief at ${STATIONS[thiefAt].name}`}>
+            <circle r={17} />
+            <path d="M-17-4Q0-10 17-4L15 4Q8 8 3 2H-3Q-8 8-15 4Z" />
+            <circle className="eye" cx={-7} cy={-1} r={2.4} /><circle className="eye" cx={7} cy={-1} r={2.4} />
+          </g>
+        )}
+        {game.steps.length > 0 && game.steps[game.steps.length - 1].seen && !trail && (
+          <circle key={game.steps.length} className="ping" cx={STATIONS[game.steps[game.steps.length - 1].to].x} cy={STATIONS[game.steps[game.steps.length - 1].to].y} r={20} />
+        )}
+      </svg>
+      {!still && !game.result && (
+        <ul className="legend" aria-label="Map key"><li className="cab">Cab</li><li className="bus">Bus</li><li className="tube">Tube</li><li className="ferry">Ferry, thief only</li></ul>
+      )}
+      {!still && view && <button className="fit" onClick={() => setView(null)}>Whole map</button>}
+      {!still && !view && small && origin !== null && <button className="fit" onClick={follow}>Zoom in</button>}
+    </div>
+  )
+}
