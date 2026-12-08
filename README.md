@@ -1,41 +1,37 @@
 # London Pursuit
 
-London Pursuit is a complete single-player hidden-movement strategy game for the browser. Play as the fugitive against five AI detectives, or lead one detective while four AI partners pursue an AI fugitive.
+A single-player heist and chase game on a map of London.
 
-**Play now:** [london-pursuit.pages.dev](https://london-pursuit.pages.dev)
+**Play:** [london-pursuit.thite.site](https://london-pursuit.thite.site)
 
-## Features
+## How it works
 
-- Complete 199-station, 468-route transport graph.
-- Full 22-move rules with cab, bus, rail, ferry, secret, and double-move tickets.
-- Scheduled fugitive sightings on moves 3, 8, 13, and 18.
-- Easy, Medium, and Hard deterministic bots.
-- Public-information-only detective AI and optional deduction overlay.
-- Autosave, exact resume, case seeds, and post-game route declassification.
-- Responsive original SVG board with keyboard-accessible moves.
-- No account or backend required.
+The thief has from 9pm to midnight (18 turns) to steal three of five treasures and reach a getaway. Staying for a fourth or fifth is worth more. Detectives win by landing on the thief, or by holding out until midnight.
 
-## Run locally
+- **Travel:** cabs go next door, buses go further, the tube goes furthest. Only the thief can take the ferry.
+- **What the police know:** how the thief travelled, but not where to. A theft sets off an alarm, and city cameras spot the thief on every hour (turns 6, 12 and 18). The orange glow shows everywhere the thief could be.
+- **Thief's kit:** Smoke hides how you travelled. Dash is two moves in one turn.
+- **Squad's kit:** Cameras check one station and its neighbours. The helicopter finds the thief outright.
 
-```bash
+You can play the thief, or command the whole squad. Treasures, getaways and starting places change every game. Today's case is the same for everyone.
+
+## Run it
+
+Needs Node 20.19 or newer.
+
+```sh
 npm install
 npm run dev
-```
-
-## Verify
-
-```bash
-npm test
+npm test            # rules, fairness and balance (600 full simulated games)
 npm run build
-npm run test:e2e
+npm run test:e2e    # browser tests; build first, and run `npx playwright install chromium` once
 ```
 
-The test suite includes 10,000 complete seeded bot simulations, rules fixtures, hidden-information checks, and real Chromium flows for both roles.
+## Code
 
-## Documentation
+- `src/game/map.ts`: stations, routes, treasures and getaways
+- `src/game/engine.ts`: the rules, as pure functions
+- `src/game/ai.ts`: both computer players. The detectives only use public information, and a test checks that.
+- `src/Board.tsx`, `src/App.tsx`: the map and everything around it
 
-- [Product requirements document](./docs/PRD.md)
-- [Implementation plan](./docs/IMPLEMENTATION_PLAN.md)
-- [Data attribution](./NOTICE.md)
-
-The game uses original branding and visual assets while preserving the pursuit, ticket, reveal, and double-move mechanics described in the PRD.
+Cloudflare Pages runs `npm run build` and publishes `dist` on each push to `main`.

@@ -1,423 +1,201 @@
-import {
-  ADJACENCY,
-  DETECTIVE_STARTS,
-  FUGITIVE_STARTS,
-  MAX_TRAVEL_SLOTS,
-  REVEAL_SLOTS,
-} from '../data/map'
-import type {
-  Detective,
-  DetectiveMove,
-  DetectiveView,
-  Difficulty,
-  FugitiveMove,
-  GameEvent,
-  GameResult,
-  GameState,
-  HumanRole,
-  NewGameOptions,
-  Transport,
-} from './types'
+// Rules. Pure functions over plain data: no DOM, no clock, no hidden randomness.
+import { DIST, EXITS, LAND, LINKS, STATIONS, TREASURES, type ExitSpot, type Ride, type TreasureSpot } from './map'
 
-export const DETECTIVE_COLORS = ['#ee6b54', '#56a8dc', '#e0b14f', '#9a7bd1', '#66b892']
-export const DETECTIVE_NAMES = ['Rose', 'Bishop', 'Gold', 'Violet', 'Sage']
+export type Role = 'thief' | 'squad'
+export type Level = 'easy' | 'medium' | 'hard'
+export type Ticket = Ride | 'smoke'
 
-function normalizeSeed(seed: number) {
-  const normalized = Math.abs(Math.floor(seed)) >>> 0
-  return normalized || 0x6d2b79f5
+export const LAST_TURN = 18 // 9pm to midnight, ten minutes a turn
+export const LOOT_NEEDED = 3
+export const isHour = (turn: number) => turn % 6 === 0
+
+export interface Treasure extends TreasureSpot { taken: boolean }
+/** One thief step. `seen` is why the squad learned the position, if it did. */
+export interface Step { turn: number; ticket: Ticket; to: number; seen: 'alarm' | 'hour' | null }
+export interface Result { winner: Role; reason: 'escaped' | 'caught' | 'midnight' | 'cornered' | 'quit'; haul: number; by?: number }
+
+export interface Game {
+  version: 2
+  seed: number
+  daily: string | null
+  role: Role
+  level: Level
+  turn: number // 1 to LAST_TURN
+  phase: 'thief' | 'squad' | 'over'
+  start: number
+  thief: { at: number; smoke: number; dash: number; dashing: boolean }
+  squad: number[]
+  cursor: number // next detective to move
+  cameras: number
+  helicopter: number
+  treasures: Treasure[]
+  exits: ExitSpot[]
+  steps: Step[]
+  /** Public knowledge: how likely each station is to hide the thief. Never built from the thief's real position. */
+  belief: number[]
+  lastSeen: { at: number; turn: number }
+  result: Result | null
 }
 
-export function createSeededRandom(seed: number) {
-  let state = normalizeSeed(seed)
+export interface ThiefMove { to: number; ride: Ride }
+
+export function random(seed: number) {
+  let s = seed >>> 0
   return () => {
-    state += 0x6d2b79f5
-    let value = state
-    value = Math.imul(value ^ (value >>> 15), value | 1)
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = s
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
 
-function shuffled<T>(items: readonly T[], random: () => number) {
-  const result = [...items]
-  for (let index = result.length - 1; index > 0; index -= 1) {
-    const next = Math.floor(random() * (index + 1))
-    ;[result[index], result[next]] = [result[next], result[index]]
+/** Pick `n` items that are all at least `gap` moves apart, relaxing the gap if the map is too crowded. */
+function spread<T extends { at: number }>(pool: T[], n: number, gap: number, rnd: () => number): T[] {
+  const order = pool.map((item) => ({ item, k: rnd() })).sort((a, b) => a.k - b.k).map((o) => o.item)
+  for (let g = gap; ; g--) {
+    const picked: T[] = []
+    for (const item of order) if (picked.length < n && picked.every((p) => DIST[p.at][item.at] >= g)) picked.push(item)
+    if (picked.length === n) return picked
   }
-  return result
 }
 
-function makeEvent(state: Pick<GameState, 'events'>, event: Omit<GameEvent, 'id'>): GameEvent {
-  return { id: state.events.length + 1, ...event }
+const SQUAD_SIZE: Record<Role, Record<Level, number>> = {
+  thief: { easy: 2, medium: 3, hard: 4 },
+  squad: { easy: 4, medium: 4, hard: 3 },
+}
+const SQUAD_KIT: Record<Role, Record<Level, [number, number]>> = {
+  thief: { easy: [0, 0], medium: [2, 0], hard: [3, 1] },
+  squad: { easy: [4, 2], medium: [3, 1], hard: [2, 1] },
 }
 
-export function createGame(options: NewGameOptions): GameState {
-  const seed = normalizeSeed(options.seed ?? Date.now())
-  const random = createSeededRandom(seed)
-  const detectiveStarts = shuffled(DETECTIVE_STARTS, random).slice(0, 5)
-  const fugitiveStart = shuffled(FUGITIVE_STARTS, random)[0]
+const only = (station: number) => STATIONS.map((s) => (s.id === station ? 1 : 0))
 
-  const detectives: Detective[] = detectiveStarts.map((position, index) => ({
-    id: `d${index + 1}`,
-    name: DETECTIVE_NAMES[index],
-    color: DETECTIVE_COLORS[index],
-    position,
-    tickets: { taxi: 11, bus: 8, underground: 4 },
-  }))
-
-  const base: GameState = {
-    schemaVersion: 1,
-    rulesVersion: 'london-pursuit-2023',
-    seed,
-    role: options.role,
-    difficulty: options.difficulty,
-    phase: options.role === 'fugitive' ? 'fugitive' : 'fugitive-bot',
-    fugitive: { position: fugitiveStart, blackTickets: 5, doubleTickets: 2 },
-    detectives,
-    humanDetectiveId: 'd1',
-    travelLog: [],
-    fugitiveVisible: options.role === 'fugitive',
-    detectiveCursor: 0,
-    doubleMoveActive: false,
-    result: null,
-    events: [],
-    createdAt: new Date().toISOString(),
-  }
-
+export function newGame(role: Role, level: Level, seed: number, daily: string | null = null): Game {
+  const rnd = random(seed)
+  const treasures = spread(TREASURES, 5, 3, rnd).map((t) => ({ ...t, taken: false }))
+  const exits = spread(EXITS, 3, 4, rnd)
+  const special = new Set([...treasures, ...exits].map((s) => s.at))
+  const plain = STATIONS.filter((s) => !special.has(s.id)).map((s) => ({ at: s.id }))
+  const central = plain.filter((s) => STATIONS[s.at].x > 250 && STATIONS[s.at].x < 1000)
+  const start = central[Math.floor(rnd() * central.length)].at
+  const squad = spread(plain.filter((s) => DIST[s.at][start] >= 3), SQUAD_SIZE[role][level], 3, rnd).map((s) => s.at)
+  const [cameras, helicopter] = SQUAD_KIT[role][level]
   return {
-    ...base,
-    events: [
-      makeEvent(base, {
-        kind: 'game-started',
-        actor: 'system',
-        note: `Operation started with seed ${seed}`,
-      }),
-    ],
+    version: 2, seed, daily, role, level, turn: 1, phase: 'thief', start,
+    thief: { at: start, smoke: 3, dash: 2, dashing: false },
+    squad, cursor: 0, cameras, helicopter, treasures, exits,
+    steps: [], belief: only(start), lastSeen: { at: start, turn: 0 }, result: null,
   }
 }
 
-export function getFugitiveMoves(state: GameState): FugitiveMove[] {
-  if (state.result || (state.phase !== 'fugitive' && state.phase !== 'fugitive-bot')) return []
-  const occupied = new Set(state.detectives.map((detective) => detective.position))
-  const moves: FugitiveMove[] = []
-  for (const connection of ADJACENCY.get(state.fugitive.position) ?? []) {
-    if (occupied.has(connection.to)) continue
-    if (connection.transport !== 'water') {
-      moves.push({
-        to: connection.to,
-        transport: connection.transport,
-        ticket: connection.transport,
-      })
-    }
-    if (state.fugitive.blackTickets > 0) {
-      moves.push({ to: connection.to, transport: connection.transport, ticket: 'black' })
-    }
-  }
-  return moves
+export const lootCount = (g: Game) => g.treasures.filter((t) => t.taken).length
+export const haul = (g: Game) => g.treasures.reduce((n, t) => n + (t.taken ? t.value : 0), 0)
+export const exitsOpen = (g: Game) => lootCount(g) >= LOOT_NEEDED
+
+export function thiefMoves(g: Game): ThiefMove[] {
+  if (g.phase !== 'thief') return []
+  return LINKS[g.thief.at].filter((l) => !g.squad.includes(l.to)).map((l) => ({ ...l }))
 }
 
-export function canUseDoubleMove(state: GameState) {
-  return (
-    !state.doubleMoveActive &&
-    state.fugitive.doubleTickets > 0 &&
-    MAX_TRAVEL_SLOTS - state.travelLog.length >= 2
-  )
+export function squadMoves(g: Game, detective = g.cursor): number[] {
+  if (g.phase !== 'squad') return []
+  return LAND[g.squad[detective]].filter((s) => !g.squad.includes(s))
 }
 
-export function getDetectiveMoves(state: GameState, detectiveId: string): DetectiveMove[] {
-  if (state.result) return []
-  const detective = state.detectives.find((candidate) => candidate.id === detectiveId)
-  if (!detective) return []
-  const occupied = new Set(
-    state.detectives.filter((candidate) => candidate.id !== detectiveId).map((candidate) => candidate.position),
-  )
-  const moves: DetectiveMove[] = []
-  for (const connection of ADJACENCY.get(detective.position) ?? []) {
-    if (connection.transport === 'water' || occupied.has(connection.to)) continue
-    if (detective.tickets[connection.transport] > 0) {
-      moves.push({ detectiveId, to: connection.to, transport: connection.transport })
-    }
-  }
-  return moves
+function normalise(weights: number[]) {
+  const total = weights.reduce((a, b) => a + b, 0)
+  return total > 0 ? weights.map((w) => w / total) : weights
 }
 
-function endGame(state: GameState, result: GameResult): GameState {
-  const withResult = { ...state, phase: 'complete' as const, result, fugitiveVisible: true }
-  return {
-    ...withResult,
-    events: [
-      ...state.events,
-      makeEvent(state, {
-        kind: 'game-ended',
-        actor: result.winner,
-        note: result.message,
-      }),
-    ],
-  }
+/** Spread the belief along every route the ticket allows, then drop places that would have given the thief away. */
+export function spreadBelief(g: Pick<Game, 'squad' | 'treasures' | 'exits'>, belief: number[], ticket: Ticket): number[] {
+  const next = new Array<number>(belief.length).fill(0)
+  belief.forEach((w, s) => {
+    if (!w) return
+    const ways = LINKS[s].filter((l) => (ticket === 'smoke' || l.ride === ticket) && !g.squad.includes(l.to))
+    for (const l of ways) next[l.to] += w / ways.length
+  })
+  for (const t of g.treasures) if (!t.taken) next[t.at] = 0
+  if (g.treasures.filter((t) => t.taken).length >= LOOT_NEEDED) for (const e of g.exits) next[e.at] = 0
+  return normalise(next)
 }
 
-function permanentlyStranded(detective: Detective) {
-  return !(ADJACENCY.get(detective.position) ?? []).some(
-    (connection) => connection.transport !== 'water' && detective.tickets[connection.transport] > 0,
-  )
-}
+const end = (g: Game, winner: Role, reason: Result['reason'], by?: number): Game => ({
+  ...g, phase: 'over', result: { winner, reason, haul: haul(g), ...(by === undefined ? {} : { by }) },
+})
 
-function finishDetectivePhase(state: GameState): GameState {
-  if (state.travelLog.length >= MAX_TRAVEL_SLOTS) {
-    return endGame(state, {
-      winner: 'fugitive',
-      reason: 'escaped',
-      message: 'The final cordon failed. The fugitive vanished into the city.',
-    })
-  }
-  if (state.detectives.every(permanentlyStranded)) {
-    return endGame(state, {
-      winner: 'fugitive',
-      reason: 'detectives-stranded',
-      message: 'Every detective ran out of usable transport tickets.',
-    })
-  }
-  return {
-    ...state,
-    phase: state.role === 'fugitive' ? 'fugitive' : 'fugitive-bot',
-    detectiveCursor: 0,
-    fugitiveVisible: state.role === 'fugitive',
-  }
-}
+export interface ThiefOptions { smoke?: boolean; dash?: boolean }
 
-function advanceDetectiveCursor(state: GameState): GameState {
-  const nextCursor = state.detectiveCursor + 1
-  if (nextCursor >= state.detectives.length) return finishDetectivePhase(state)
-  return { ...state, detectiveCursor: nextCursor }
-}
+export function moveThief(g: Game, move: ThiefMove, { smoke = false, dash = false }: ThiefOptions = {}): Game {
+  if (!thiefMoves(g).some((m) => m.to === move.to && m.ride === move.ride)) return g
+  if (smoke && g.thief.smoke < 1) return g
+  if (dash && (g.thief.dash < 1 || g.thief.dashing)) return g
 
-export function moveFugitive(state: GameState, move: FugitiveMove, useDouble = false): GameState {
-  if (state.result || (state.phase !== 'fugitive' && state.phase !== 'fugitive-bot')) return state
-  const legal = getFugitiveMoves(state).some(
-    (candidate) =>
-      candidate.to === move.to &&
-      candidate.transport === move.transport &&
-      candidate.ticket === move.ticket,
-  )
-  if (!legal || (useDouble && !canUseDoubleMove(state))) return state
+  const ticket: Ticket = smoke ? 'smoke' : move.ride
+  const robbed = g.treasures.some((t) => t.at === move.to && !t.taken)
+  const secondHalf = g.thief.dashing
+  const turnEnds = secondHalf || !dash
+  const seen = robbed ? 'alarm' : turnEnds && isHour(g.turn) ? 'hour' : null
 
-  const wasDoubleActive = state.doubleMoveActive
-  const slot = state.travelLog.length + 1
-  const revealed = REVEAL_SLOTS.includes(slot)
-  const entry = {
-    slot,
-    ticket: move.ticket,
-    transport: move.transport,
-    destination: move.to,
-    revealed,
-    blockedStations: state.detectives.map((detective) => detective.position),
-  }
-  const from = state.fugitive.position
-  let next: GameState = {
-    ...state,
-    fugitive: {
-      ...state.fugitive,
-      position: move.to,
-      blackTickets: state.fugitive.blackTickets - (move.ticket === 'black' ? 1 : 0),
-      doubleTickets: state.fugitive.doubleTickets - (useDouble ? 1 : 0),
+  let next: Game = {
+    ...g,
+    thief: {
+      at: move.to,
+      smoke: g.thief.smoke - (smoke ? 1 : 0),
+      dash: g.thief.dash - (dash ? 1 : 0),
+      dashing: !turnEnds,
     },
-    travelLog: [...state.travelLog, entry],
-    fugitiveVisible: state.role === 'fugitive' || revealed,
-    doubleMoveActive: useDouble ? true : wasDoubleActive ? false : state.doubleMoveActive,
-    events: [
-      ...state.events,
-      makeEvent(state, {
-        kind: 'fugitive-moved',
-        actor: 'fugitive',
-        from,
-        to: move.to,
-        ticket: move.ticket,
-        slot,
-        note: `Fugitive moved to ${move.to} using ${move.ticket}`,
-      }),
-      ...(revealed
-        ? [
-            makeEvent({ events: [...state.events, {} as GameEvent] }, {
-              kind: 'fugitive-revealed' as const,
-              actor: 'fugitive',
-              to: move.to,
-              slot,
-              note: `Fugitive surfaced at station ${move.to}`,
-            }),
-          ]
-        : []),
-    ],
+    treasures: g.treasures.map((t) => (t.at === move.to ? { ...t, taken: true } : t)),
+    steps: [...g.steps, { turn: g.turn, ticket, to: move.to, seen }],
   }
-
-  if (wasDoubleActive || !useDouble) {
-    next = { ...next, doubleMoveActive: false, phase: 'detectives', detectiveCursor: 0 }
-  }
-
-  if (next.doubleMoveActive && getFugitiveMoves(next).length === 0) {
-    return endGame(next, {
-      winner: 'detectives',
-      reason: 'fugitive-blocked',
-      message: 'The fugitive committed to a double move but every escape route was sealed.',
-    })
-  }
-
-  return next
+  // An exit only works once the thief already holds enough loot.
+  if (exitsOpen(next) && next.exits.some((e) => e.at === move.to)) return end(next, 'thief', 'escaped')
+  next = seen
+    ? { ...next, belief: only(move.to), lastSeen: { at: move.to, turn: g.turn } }
+    : { ...next, belief: spreadBelief(g, g.belief, ticket) }
+  if (turnEnds) return { ...next, phase: 'squad', cursor: 0 }
+  return thiefMoves(next).length ? next : end(next, 'squad', 'cornered')
 }
 
-export function declareFugitiveBlocked(state: GameState): GameState {
-  if (getFugitiveMoves(state).length > 0 || state.result) return state
-  return endGame(state, {
-    winner: 'detectives',
-    reason: 'fugitive-blocked',
-    message: 'Every route out was blocked. The detectives closed the net.',
-  })
+export function afterSquad(g: Game): Game {
+  if (g.turn >= LAST_TURN) return end(g, 'squad', 'midnight')
+  const next: Game = { ...g, phase: 'thief', cursor: 0, turn: g.turn + 1 }
+  return thiefMoves(next).length ? next : end(next, 'squad', 'cornered')
 }
 
-export function moveDetective(state: GameState, move: DetectiveMove): GameState {
-  if (state.phase !== 'detectives' || state.result) return state
-  const current = state.detectives[state.detectiveCursor]
-  if (!current || current.id !== move.detectiveId) return state
-  const legal = getDetectiveMoves(state, current.id).some(
-    (candidate) => candidate.to === move.to && candidate.transport === move.transport,
-  )
-  if (!legal) return state
+const advance = (g: Game): Game => (g.cursor + 1 < g.squad.length ? { ...g, cursor: g.cursor + 1 } : afterSquad(g))
 
-  const detectives = state.detectives.map((detective) =>
-    detective.id === current.id
-      ? {
-          ...detective,
-          position: move.to,
-          tickets: {
-            ...detective.tickets,
-            [move.transport]: detective.tickets[move.transport] - 1,
-          },
-        }
-      : detective,
-  )
-  const moved: GameState = {
-    ...state,
-    detectives,
-    events: [
-      ...state.events,
-      makeEvent(state, {
-        kind: 'detective-moved',
-        actor: current.id,
-        from: current.position,
-        to: move.to,
-        ticket: move.transport,
-        note: `${current.name} moved to station ${move.to}`,
-      }),
-    ],
-  }
-
-  if (move.to === state.fugitive.position) {
-    return endGame(moved, {
-      winner: 'detectives',
-      reason: 'captured',
-      message: `${current.name} found the fugitive at station ${move.to}.`,
-    })
-  }
-
-  return advanceDetectiveCursor(moved)
+/** Move the current detective. Pass null only when they are boxed in. */
+export function moveDetective(g: Game, to: number | null): Game {
+  if (g.phase !== 'squad') return g
+  const legal = squadMoves(g)
+  if (to === null) return legal.length ? g : advance(g)
+  if (!legal.includes(to)) return g
+  const moved = { ...g, squad: g.squad.map((s, i) => (i === g.cursor ? to : s)) }
+  if (to === g.thief.at) return end(moved, 'squad', 'caught', g.cursor)
+  return advance({ ...moved, belief: normalise(g.belief.map((w, s) => (s === to ? 0 : w))) })
 }
 
-export function skipDetective(state: GameState): GameState {
-  if (state.phase !== 'detectives' || state.result) return state
-  const current = state.detectives[state.detectiveCursor]
-  if (!current || getDetectiveMoves(state, current.id).length > 0) return state
-  const skipped: GameState = {
-    ...state,
-    events: [
-      ...state.events,
-      makeEvent(state, {
-        kind: 'detective-stranded',
-        actor: current.id,
-        note: `${current.name} had no legal move`,
-      }),
-    ],
-  }
-  return advanceDetectiveCursor(skipped)
+/** Stations one camera sweep covers: the one picked and everything one move away. */
+export const cameraArea = (station: number) => [station, ...LAND[station]]
+
+export function useCamera(g: Game, station: number): { game: Game; hit: boolean } {
+  if (g.phase !== 'squad' || g.cameras < 1) return { game: g, hit: false }
+  const area = new Set(cameraArea(station))
+  const hit = area.has(g.thief.at)
+  const belief = normalise(g.belief.map((w, s) => (area.has(s) === hit ? w : 0)))
+  return { game: { ...g, cameras: g.cameras - 1, belief }, hit }
 }
 
-export function resignGame(state: GameState): GameState {
-  if (state.result) return state
-  const winner = state.role === 'fugitive' ? 'detectives' : 'fugitive'
-  return endGame(state, {
-    winner,
-    reason: 'resigned',
-    message: `The ${state.role} ended the operation early.`,
-  })
+export function useHelicopter(g: Game): Game {
+  if (g.phase !== 'squad' || g.helicopter < 1) return g
+  return { ...g, helicopter: g.helicopter - 1, belief: only(g.thief.at), lastSeen: { at: g.thief.at, turn: g.turn } }
 }
 
-export function getCandidateStations(state: Pick<GameState, 'travelLog'>): number[] {
-  let candidates = new Set(FUGITIVE_STARTS)
-  for (const entry of state.travelLog) {
-    if (entry.revealed) {
-      candidates = new Set([entry.destination])
-      continue
-    }
-    const next = new Set<number>()
-    const allowed =
-      entry.ticket === 'black'
-        ? new Set<Transport>(['taxi', 'bus', 'underground', 'water'])
-        : new Set<Transport>([entry.ticket])
-    for (const station of candidates) {
-      for (const connection of ADJACENCY.get(station) ?? []) {
-        if (allowed.has(connection.transport) && !entry.blockedStations.includes(connection.to)) {
-          next.add(connection.to)
-        }
-      }
-    }
-    candidates = next
-  }
-  return [...candidates].sort((a, b) => a - b)
-}
+export const quit = (g: Game): Game => (g.result ? g : end(g, g.role === 'thief' ? 'squad' : 'thief', 'quit'))
 
-export function createDetectiveView(
-  state: GameState,
-  detectiveId = state.detectives[state.detectiveCursor]?.id ?? state.humanDetectiveId,
-): DetectiveView {
-  const detective = state.detectives.find((candidate) => candidate.id === detectiveId) ?? state.detectives[0]
-  return {
-    seed: state.seed,
-    difficulty: state.difficulty,
-    detective: structuredClone(detective),
-    detectives: structuredClone(state.detectives),
-    travelLog: state.travelLog.map((entry) => ({
-      slot: entry.slot,
-      ticket: entry.ticket,
-      revealed: entry.revealed,
-      blockedStations: [...entry.blockedStations],
-      ...(entry.ticket === 'black' ? {} : { transport: entry.transport }),
-      ...(entry.revealed ? { destination: entry.destination } : {}),
-    })),
-    candidateStations: getCandidateStations(state),
-    slot: state.travelLog.length,
-  }
-}
-
-export function isHumanTurn(state: GameState) {
-  if (state.result) return false
-  if (state.role === 'fugitive') return state.phase === 'fugitive'
-  return (
-    state.phase === 'detectives' &&
-    state.detectives[state.detectiveCursor]?.id === state.humanDetectiveId
-  )
-}
-
-export function currentActorLabel(state: GameState) {
-  if (state.result) return 'Operation complete'
-  if (state.phase === 'fugitive' || state.phase === 'fugitive-bot') {
-    return state.doubleMoveActive ? 'Fugitive · second move' : 'Fugitive moving'
-  }
-  const detective = state.detectives[state.detectiveCursor]
-  return detective ? `${detective.name} moving` : 'Detective phase'
-}
-
-export function difficultyLabel(difficulty: Difficulty) {
-  return difficulty[0].toUpperCase() + difficulty.slice(1)
-}
-
-export function roleLabel(role: HumanRole) {
-  return role === 'fugitive' ? 'The Fugitive' : 'Lead Detective'
+export function clock(turn: number) {
+  const minutes = turn * 10
+  return `${9 + Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
 }
