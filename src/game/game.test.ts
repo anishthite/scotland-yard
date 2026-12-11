@@ -98,6 +98,15 @@ describe('squad', () => {
     const g = setup({ phase: 'squad', turn: LAST_TURN, thief: standing('Soho'), squad: [at('Lewisham')] })
     expect(moveDetective(g, squadMoves(g)[0]).result?.reason).toBe('midnight')
   })
+  it('keeps a record of every detective move and gadget', () => {
+    let g = setup({ phase: 'squad', thief: standing('Soho'), squad: [at('Lewisham'), at('Greenwich')], cameras: 1, helicopter: 1, log: [] })
+    g = useCamera(g, at('Brixton')).game
+    g = useHelicopter(g)
+    g = moveDetective(g, squadMoves(g)[0])
+    expect(g.log!.map((e) => e.kind)).toEqual(['camera', 'helicopter', 'detective'])
+    expect(g.log![0]).toMatchObject({ at: at('Brixton'), hit: false })
+    expect(g.log![1]).toMatchObject({ at: at('Soho') })
+  })
   it('cannot use the ferry', () => {
     const g = setup({ phase: 'squad', squad: [at('Putney')] })
     expect(squadMoves(g)).not.toContain(at('Chelsea'))
