@@ -1,6 +1,6 @@
-# London Pursuit
+# Pursuit
 
-A single-player heist and chase game on a map of London.
+A single-player heist and chase game across six cities: London, New York, San Francisco, Paris, Tokyo and Berlin.
 
 **Play:** [london-pursuit.thite.site](https://london-pursuit.thite.site)
 

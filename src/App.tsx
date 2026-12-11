@@ -75,7 +75,7 @@ function Home({ prefs, saved, onPrefs, onStart, onResume, onLearn }: {
         <Board game={backdrop} legal={[]} origin={null} picked={null} aiming={false} showBelief={false} trail={null} thiefAt={backdrop.start} still onPick={() => {}} />
       </div>
       <div className="intro">
-        <h1>London Pursuit</h1>
+        <h1>Pursuit</h1>
         <p className="lead">Three treasures, one getaway, and the police know every time an alarm goes off. Be gone by midnight.</p>
         {newcomer && <button className="go learn" onClick={onLearn}><b>Learn to play</b><span>A guided first heist, about two minutes</span></button>}
         {saved && <button className="go resume" onClick={onResume}><b>Carry on</b><span>{saved.role === 'thief' ? 'Thief' : 'Squad'} in {mapOf(saved).name}, {clock(saved.turn - 1)}pm</span></button>}
