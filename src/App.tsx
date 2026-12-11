@@ -9,6 +9,7 @@ import type { Ride } from './game/map'
 import { MAP_IDS, MAPS, mapOf, type MapId } from './game/maps'
 import { setMuted, sounds, unlockSound } from './sound'
 import { loadGame, loadPrefs, loadRecords, recordResult, saveGame, savePrefs, type Prefs } from './storage'
+import { THIEF_LESSON, type Lesson } from './tutorial'
 
 const RIDE: Record<Ticket, string> = { cab: 'Cab', bus: 'Bus', tube: 'Tube', ferry: 'Ferry', smoke: 'Hidden' }
 const LEVELS: Level[] = ['easy', 'medium', 'hard']
@@ -20,15 +21,52 @@ const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 const dailyMap = (date: string): MapId => MAP_IDS[dailySeed(date) % MAP_IDS.length]
 type Start = (role: Role, level: Level, seed: number, map: MapId, daily?: string) => void
 
-function Home({ prefs, saved, onPrefs, onStart, onResume }: {
+/** Every rule on one page. */
+function Rules({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [onClose])
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="rules-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="rules-title">How to play</h2>
+        <h3>The night</h3>
+        <p>The thief has from 9pm to midnight: {LAST_TURN} turns of ten minutes. Each turn the thief moves, then every detective moves once.</p>
+        <h3>Winning</h3>
+        <p><b>Thief:</b> steal {LOOT_NEEDED} of the 5 treasures (yellow gems), then reach a getaway. Getaways stay locked until you hold {LOOT_NEEDED}. Staying for a fourth or fifth is worth more.</p>
+        <p><b>Squad:</b> land a detective on the thief, or hold out until midnight. The thief is also caught if every way out is blocked.</p>
+        <h3>Getting around</h3>
+        <ul className="rides">
+          <li><i className="ride cab">Cab</i> one stop, along the thin grey lines.</li>
+          <li><i className="ride bus">Bus</i> further, along the red lines.</li>
+          <li><i className="ride tube">Tube</i> furthest, between blue tube stations.</li>
+          <li><i className="ride ferry">Ferry</i> along the river. Thief only.</li>
+        </ul>
+        <p>Nobody can move onto a station a detective is standing on.</p>
+        <h3>What the police know</h3>
+        <p>Every thief move tells the police the ride but not the station. They learn the station when a theft sets off an alarm, and when city cameras spot the thief on the hour (10pm, 11pm, midnight). The orange glow on the map shows everywhere the thief could be.</p>
+        <h3>Gadgets</h3>
+        <p><b>Smoke</b> (thief) hides how you travelled. <b>Dash</b> (thief) gives two moves in one turn.</p>
+        <p><b>Cameras</b> (squad) check one station and everywhere one move from it. <b>Helicopter</b> (squad) finds the thief outright.</p>
+        <button className="key main" onClick={onClose} autoFocus>Got it</button>
+      </div>
+    </div>
+  )
+}
+
+function Home({ prefs, saved, onPrefs, onStart, onResume, onLearn }: {
   prefs: Prefs; saved: Game | null; onPrefs: (p: Prefs) => void
-  onStart: Start; onResume: () => void
+  onStart: Start; onResume: () => void; onLearn: () => void
 }) {
+  const [rules, setRules] = useState(false)
   const backdrop = useMemo(() => newGame('thief', 'medium', dailySeed(today()), null, prefs.map), [prefs.map])
   const records = useMemo(loadRecords, [])
   const doneToday = records.daily?.date === today() ? records.daily : null
   const thief = records.lines[`thief-${prefs.level}`]
   const squad = records.lines[`squad-${prefs.level}`]
+  const newcomer = !saved && !Object.keys(records.lines).length
   return (
     <main className="home">
       <div className="backdrop" aria-hidden="true">
@@ -37,6 +75,7 @@ function Home({ prefs, saved, onPrefs, onStart, onResume }: {
       <div className="intro">
         <h1>London Pursuit</h1>
         <p className="lead">Three treasures, one getaway, and the police know every time an alarm goes off. Be gone by midnight.</p>
+        {newcomer && <button className="go learn" onClick={onLearn}><b>Learn to play</b><span>A guided first heist, about two minutes</span></button>}
         {saved && <button className="go resume" onClick={onResume}><b>Carry on</b><span>{saved.role === 'thief' ? 'Thief' : 'Squad'} in {mapOf(saved).name}, {clock(saved.turn - 1)}pm</span></button>}
         <button className="go as-thief" onClick={() => onStart('thief', prefs.level, freshSeed(), prefs.map)}>
           <b>Play the thief</b><span>{thief?.played ? `Escaped ${thief.won} of ${thief.played}. Best haul £${thief.best}m` : 'Steal, hide and run'}</span>
@@ -60,6 +99,11 @@ function Home({ prefs, saved, onPrefs, onStart, onResume }: {
         <button className="plain" onClick={() => onStart('thief', 'medium', dailySeed(today()), dailyMap(today()), today())}>
           {doneToday ? `Today's case: ${doneToday.won ? `£${doneToday.haul}m` : 'caught'}. Play it again` : "Play today's case, the same for everyone"}
         </button>
+        <div className="help">
+          {!newcomer && <button className="plain" onClick={onLearn}>Tutorial</button>}
+          <button className="plain" onClick={() => setRules(true)}>How to play</button>
+        </div>
+        {rules && <Rules onClose={() => setRules(false)} />}
       </div>
     </main>
   )
@@ -150,10 +194,13 @@ function ending(g: Game): { title: string; text: string } {
   }
 }
 
-function Play({ initial, prefs, onPrefs, onHome, onStart }: {
-  initial: Game; prefs: Prefs; onPrefs: (p: Prefs) => void; onHome: () => void; onStart: Start
+function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
+  initial: Game; lesson?: Lesson; prefs: Prefs; onPrefs: (p: Prefs) => void; onHome: () => void; onStart: Start
 }) {
   const [game, setGame] = useState(initial)
+  const [stepAt, setStepAt] = useState(0)
+  const [rules, setRules] = useState(false)
+  const step = lesson?.steps[stepAt]
   const map = mapOf(game)
   const place = (s: number) => map.stations[s].name
   const [news, setNews] = useState('')
@@ -168,11 +215,15 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
   const you = game.role
   const myTurn = !game.result && game.phase === you
   const moves = useMemo(() => thiefMoves(game), [game])
+  // In the tutorial only the move the step asks for is allowed, and only once the right gadget is on.
+  const expected = step?.expect
+  const geared = !expected || (!!expected.smoke === smoke && (!!expected.dash === dash || game.thief.dashing))
   const legal = useMemo(() => {
     if (!myTurn) return []
+    if (lesson) return expected && geared ? [map.at(expected.to)] : []
     if (aiming) return map.stations.map((s) => s.id)
     return you === 'thief' ? [...new Set(moves.map((m) => m.to))] : squadMoves(game)
-  }, [game, myTurn, aiming, you, moves, map])
+  }, [game, myTurn, aiming, you, moves, map, lesson, expected, geared])
 
   /** Apply a thief move and tell the player what the other side learned from it. */
   const thiefGoes = useCallback((g: Game, to: number, ride: Ride, options: { smoke?: boolean; dash?: boolean }) => {
@@ -203,7 +254,7 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
         return
       }
       const place = (s: number) => mapOf(game).stations[s].name
-      const gadget = chooseGadget(game)
+      const gadget = lesson ? null : chooseGadget(game)
       if (gadget?.kind === 'helicopter') {
         sounds.seen()
         setNews(`A police helicopter found you at ${place(game.thief.at)}.`)
@@ -218,10 +269,11 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
         return
       }
       sounds.police()
-      setGame(moveDetective(game, chooseDetective(game)))
+      const scripted = lesson?.squad[game.turn]?.[game.cursor]
+      setGame(moveDetective(game, scripted ? mapOf(game).at(scripted) : chooseDetective(game)))
     }, first ? 850 : 430)
     return () => clearTimeout(timer)
-  }, [game, thiefGoes])
+  }, [game, thiefGoes, lesson])
 
   // A detective with nowhere to go loses the move.
   useEffect(() => {
@@ -232,10 +284,10 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
   }, [game, myTurn, you])
 
   useEffect(() => {
-    saveGame(game)
+    if (!lesson) saveGame(game)
     if (!game.result || recorded.current) return
     recorded.current = true
-    recordResult(game)
+    if (!lesson) recordResult(game)
     if (game.result.winner === game.role) sounds.win()
     else sounds.lose()
     setAiming(false)
@@ -256,6 +308,7 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
     setSmoke(false)
     setDash(false)
     thiefGoes(game, to, ride, { smoke, dash })
+    if (expected) setStepAt(stepAt + 1)
   }
   const pick = (s: number) => {
     unlockSound()
@@ -271,7 +324,8 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
       setGame(moveDetective(game, s))
     } else {
       const ways = moves.filter((m) => m.to === s)
-      if (ways.length === 1 || smoke) go(s, ways[0].ride)
+      if (expected) go(s, expected.ride)
+      else if (ways.length === 1 || smoke) go(s, ways[0].ride)
       else setPicked(s)
     }
   }
@@ -281,7 +335,7 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
   const nearest = [...goals].sort((a, b) => map.thiefDist[game.thief.at][a.at] - map.thiefDist[game.thief.at][b.at])[0]
   const steps = nearest && map.thiefDist[game.thief.at][nearest.at]
   const open = exitsOpen(game)
-  const beginner = game.steps.length < 4 && !(loadRecords().lines[`${you}-${game.level}`]?.played)
+  const beginner = !lesson && game.steps.length < 4 && !(loadRecords().lines[`${you}-${game.level}`]?.played)
   let prompt: string
   if (game.result) prompt = ''
   else if (!myTurn) prompt = you === 'thief' ? `Detective ${game.cursor + 1} is moving` : 'The thief is on the move'
@@ -310,7 +364,19 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
           picked={picked} aiming={aiming} showBelief={!game.result && (you === 'squad' || prefs.belief)}
           trail={replay !== null ? route.slice(0, replay + 1) : null} thiefAt={thiefVisible} onPick={pick}
         />
-        {!game.result && (
+        {lesson && !game.result && (
+          <div className={`coach${myTurn ? '' : ' waiting'}`} role="status">
+            <small>Tutorial · step {Math.min(stepAt + 1, lesson.steps.length)} of {lesson.steps.length}</small>
+            {myTurn && step ? <>
+              <b>{step.title}</b>
+              <p>{step.text}</p>
+              {news && <p className="news">{news}</p>}
+              {!expected && <button className="key main" onClick={() => { unlockSound(); setStepAt(stepAt + 1) }}>Next</button>}
+              {expected && !geared && <p className="hint">First turn on {expected.smoke && !smoke ? 'Smoke' : 'Dash'} in the panel{window.innerWidth > 800 ? ' on the right' : ' below'}.</p>}
+            </> : <><b>The detectives are moving</b><p>Watch the dark shields. Each one moves once per turn.</p></>}
+          </div>
+        )}
+        {!lesson && !game.result && (
           <div className={`prompt ${myTurn ? you : 'waiting'}`} role="status">
             <b>{prompt}</b>
             <TurnOrder game={game} />
@@ -325,7 +391,18 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
             <button className="plain" onClick={() => setPicked(null)}>Cancel</button>
           </div>
         )}
-        {end && (
+        {end && lesson && (
+          <div className="ending thief" role="status">
+            <h2>You got away with £{game.result!.haul}m</h2>
+            <p>That's the whole game. In a real night the treasures, getaways and detectives change every time, and the detectives think for themselves. You can also play the other side: run the squad, read the thief's trail and use cameras and the helicopter to close in.</p>
+            <div className="row">
+              <button className="key main" onClick={() => onStart('thief', 'easy', freshSeed(), 'london')}>Play for real</button>
+              <button className="key" onClick={() => onStart('squad', 'easy', freshSeed(), 'london')}>Try the squad</button>
+              <button className="key" onClick={onHome}>Menu</button>
+            </div>
+          </div>
+        )}
+        {end && !lesson && (
           <div className={`ending ${game.result!.winner}`} role="status">
             <h2>{end.title}</h2>
             <p>{end.text}</p>
@@ -340,13 +417,13 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
       </section>
 
       <aside className="panel">
-        <Clock game={game} />
+        <div className={step?.focus === 'clock' ? 'coach-focus' : undefined}><Clock game={game} /></div>
         <div className="kit">
           {you === 'thief' ? <>
-            <button className="gadget" aria-pressed={smoke} disabled={!myTurn || !game.thief.smoke} onClick={() => { setSmoke(!smoke); setPicked(null) }}>
+            <button className={`gadget${step?.focus === 'smoke' ? ' coach-focus' : ''}`} aria-pressed={smoke} disabled={!myTurn || !game.thief.smoke || (!!lesson && step?.focus !== 'smoke')} onClick={() => { setSmoke(!smoke); setPicked(null) }}>
               <b>Smoke</b><i>{game.thief.smoke}</i><span>Hide how you travel</span>
             </button>
-            <button className="gadget" aria-pressed={dash} disabled={!myTurn || !game.thief.dash || game.thief.dashing} onClick={() => setDash(!dash)}>
+            <button className={`gadget${step?.focus === 'dash' ? ' coach-focus' : ''}`} aria-pressed={dash} disabled={!myTurn || !game.thief.dash || game.thief.dashing || (!!lesson && step?.focus !== 'dash')} onClick={() => setDash(!dash)}>
               <b>Dash</b><i>{game.thief.dash}</i><span>Move twice</span>
             </button>
           </> : <>
@@ -358,7 +435,7 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
             </button>
           </>}
         </div>
-        <section className="loot">
+        <section className={`loot${step?.focus === 'loot' ? ' coach-focus' : ''}`}>
           <h2>{you === 'thief' ? 'Your haul' : 'Stolen'} <b>£{haul(game)}m</b></h2>
           <ul>
             {game.treasures.map((t) => (
@@ -369,34 +446,37 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
             ? `Nearest ${open ? 'getaway' : 'treasure'}: ${place(nearest.at)}, ${steps} move${steps === 1 ? '' : 's'}`
             : open ? `Getaways open: ${game.exits.map((e) => place(e.at)).join(', ')}` : `Getaways open after ${LOOT_NEEDED} thefts`}</p>
         </section>
-        <section className="tickets">
+        <section className={`tickets${step?.focus === 'log' ? ' coach-focus' : ''}`}>
           <h2>What happened</h2>
           <Log game={game} />
         </section>
         <div className="tools">
           {you === 'thief' && <button className="plain" aria-pressed={prefs.belief} onClick={() => onPrefs({ ...prefs, belief: !prefs.belief })}>{prefs.belief ? 'Hide' : 'Show'} police guess</button>}
           <button className="plain" onClick={() => onPrefs({ ...prefs, muted: !prefs.muted })}>Sound {prefs.muted ? 'off' : 'on'}</button>
-          {!game.result && (confirmQuit
+          <button className="plain" onClick={() => setRules(true)}>Rules</button>
+          {lesson && !game.result && <button className="plain" onClick={onHome}>Skip tutorial</button>}
+          {!lesson && !game.result && (confirmQuit
             ? <button className="plain" onClick={() => { setConfirmQuit(false); setGame(quit(game)) }} onBlur={() => setConfirmQuit(false)}>Really give up?</button>
             : <button className="plain" onClick={() => setConfirmQuit(true)}>Give up</button>)}
           <button className="plain" onClick={onHome}>Menu</button>
         </div>
       </aside>
+      {rules && <Rules onClose={() => setRules(false)} />}
     </main>
   )
 }
 
 export function App() {
   const [prefs, setPrefs] = useState(loadPrefs)
-  const [session, setSession] = useState<{ id: number; game: Game } | null>(null)
+  const [session, setSession] = useState<{ id: number; game: Game; lesson?: Lesson } | null>(null)
   const changePrefs = (p: Prefs) => { setPrefs(p); savePrefs(p) }
   useEffect(() => setMuted(prefs.muted), [prefs.muted])
-  const open = (game: Game) => { unlockSound(); setSession((s) => ({ id: (s?.id ?? 0) + 1, game })) }
+  const open = (game: Game, lesson?: Lesson) => { unlockSound(); setSession((s) => ({ id: (s?.id ?? 0) + 1, game, lesson })) }
   const start: Start = (role, level, seed, map, daily) => open(newGame(role, level, seed, daily ?? null, map))
 
   if (!session) {
     const saved = loadGame()
-    return <Home prefs={prefs} saved={saved} onPrefs={changePrefs} onStart={start} onResume={() => saved && open(saved)} />
+    return <Home prefs={prefs} saved={saved} onPrefs={changePrefs} onStart={start} onResume={() => saved && open(saved)} onLearn={() => open(THIEF_LESSON.game(), THIEF_LESSON)} />
   }
-  return <Play key={session.id} initial={session.game} prefs={prefs} onPrefs={changePrefs} onHome={() => setSession(null)} onStart={start} />
+  return <Play key={session.id} initial={session.game} lesson={session.lesson} prefs={prefs} onPrefs={changePrefs} onHome={() => setSession(null)} onStart={start} />
 }
