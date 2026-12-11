@@ -4,21 +4,51 @@ import {
   cameraArea, LAST_TURN, lootCount, moveDetective, moveThief, newGame, squadMoves, thiefMoves, useCamera, useHelicopter,
   type Game, type Level, type Role,
 } from './engine'
-import { at, DIST, EDGES, EXITS, LINKS, STATIONS, TREASURES } from './map'
+import { crosses, type Point } from './map'
+import { MAP_IDS, MAPS, type MapId } from './maps'
 
+const { at, stations: STATIONS } = MAPS.london
 const setup = (change: Partial<Game> = {}): Game => ({ ...newGame('thief', 'easy', 42), treasures: [], exits: [], squad: [at('Lewisham'), at('Greenwich')], ...change })
 const standing = (name: string) => ({ at: at(name), smoke: 3, dash: 2, dashing: false })
 const sure = (name: string) => STATIONS.map((s) => (s.id === at(name) ? 1 : 0))
 
-describe('map', () => {
-  it('is connected, with no duplicate routes or dead ends', () => {
-    expect(Math.max(...DIST.flat())).toBeLessThan(12)
-    const keys = EDGES.map((e) => `${Math.min(e.a, e.b)}-${Math.max(e.a, e.b)}-${e.ride}`)
+describe.each(MAP_IDS)('the %s map', (id) => {
+  const m = MAPS[id]
+  it('is connected by land, with no duplicate routes or dead ends', () => {
+    expect(Math.max(...m.dist.flat())).toBeLessThan(13)
+    const keys = m.edges.map((e) => `${Math.min(e.a, e.b)}-${Math.max(e.a, e.b)}-${e.ride}`)
     expect(new Set(keys).size).toBe(keys.length)
-    for (const links of LINKS) expect(new Set(links.map((l) => l.to)).size).toBeGreaterThan(1)
+    for (const links of m.links) expect(new Set(links.map((l) => l.to)).size).toBeGreaterThan(1)
   })
-  it('never puts a treasure on a getaway', () => {
-    expect(TREASURES.filter((t) => EXITS.some((e) => e.at === t.at))).toEqual([])
+  it('has enough treasures and getaways, never on the same station', () => {
+    expect(m.treasures.length).toBeGreaterThanOrEqual(12)
+    expect(m.exits.length).toBeGreaterThanOrEqual(6)
+    expect(m.treasures.filter((t) => m.exits.some((e) => e.at === t.at))).toEqual([])
+  })
+  it('only lets cabs cross the river on a bridge, and keeps stations off the water', () => {
+    const banks = new Set(m.stations.map((s) => s.bank))
+    const water = m.river.slice(1).map((p, i) => [m.river[i], p] as [Point, Point])
+    for (const e of m.edges.filter((e) => e.ride === 'cab')) {
+      const [a, b] = [m.stations[e.a], m.stations[e.b]]
+      const wet = water.some(([p, q]) => crosses([a.x, a.y], [b.x, b.y], p, q))
+      expect({ cab: `${a.name} to ${b.name}`, wet }).toEqual({ cab: `${a.name} to ${b.name}`, wet: a.bank !== b.bank })
+    }
+    if (banks.size > 1) for (const s of m.stations) {
+      const near = Math.min(...water.map(([p, q]) => {
+        const [dx, dy] = [q[0] - p[0], q[1] - p[1]]
+        const t = Math.max(0, Math.min(1, ((s.x - p[0]) * dx + (s.y - p[1]) * dy) / (dx * dx + dy * dy)))
+        return Math.hypot(s.x - p[0] - t * dx, s.y - p[1] - t * dy)
+      }))
+      expect({ station: s.name, dry: near > 26 }).toEqual({ station: s.name, dry: true })
+    }
+  })
+  it('deals a fair start on every seed', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      const g = newGame('thief', 'hard', seed, null, id)
+      expect(g.squad.every((d) => m.dist[d][g.start] >= 3)).toBe(true)
+      expect(new Set(g.treasures.map((t) => t.at)).size).toBe(5)
+      expect(thiefMoves(g).length).toBeGreaterThan(1)
+    }
   })
 })
 
@@ -77,7 +107,7 @@ describe('squad', () => {
     const g = setup({ phase: 'squad', thief: standing('Soho'), belief: even, cameras: 2 })
     const hit = useCamera(g, at('Piccadilly'))
     expect(hit.hit).toBe(true)
-    expect(hit.game.belief.filter((w) => w > 0)).toHaveLength(cameraArea(at('Piccadilly')).length)
+    expect(hit.game.belief.filter((w) => w > 0)).toHaveLength(cameraArea(g, at('Piccadilly')).length)
     const miss = useCamera(g, at('Brixton'))
     expect(miss.hit).toBe(false)
     expect(miss.game.belief[at('Brixton')]).toBe(0)
@@ -97,8 +127,8 @@ describe('squad', () => {
   })
 })
 
-function autoplay(role: Role, level: Level, seed: number): Game {
-  let g = newGame(role, level, seed)
+function autoplay(role: Role, level: Level, seed: number, map: MapId = 'london'): Game {
+  let g = newGame(role, level, seed, null, map)
   for (let i = 0; i < 400 && !g.result; i++) {
     const before = g
     if (g.phase === 'thief') {
@@ -116,16 +146,17 @@ function autoplay(role: Role, level: Level, seed: number): Game {
   return g
 }
 
-describe('whole games', () => {
-  const escapes = (role: Role, level: Level) => {
-    let n = 0
-    for (let seed = 1; seed <= 150; seed++) {
-      const g = autoplay(role, level, seed * 7919)
-      expect(g.result).not.toBeNull()
-      if (g.result!.winner === 'thief') n++
-    }
-    return n / 150
+const escapes = (role: Role, level: Level, map: MapId = 'london', games = 150) => {
+  let n = 0
+  for (let seed = 1; seed <= games; seed++) {
+    const g = autoplay(role, level, seed * 7919, map)
+    expect(g.result).not.toBeNull()
+    if (g.result!.winner === 'thief') n++
   }
+  return n / games
+}
+
+describe('whole games', () => {
   it('always finish, and get harder for the thief', () => {
     const medium = escapes('thief', 'medium')
     const hard = escapes('thief', 'hard')
@@ -139,5 +170,23 @@ describe('whole games', () => {
     expect(easy).toBeLessThan(0.25)
     expect(hard).toBeGreaterThan(easy)
     expect(hard).toBeLessThan(0.8)
+  }, 60_000)
+})
+
+// The other boards get a lighter check: every level stays winnable for both sides, and hard is harder.
+describe.each(MAP_IDS.filter((id) => id !== 'london'))('whole games on the %s map', (map) => {
+  it('stay fair for the thief', () => {
+    const medium = escapes('thief', 'medium', map, 60)
+    const hard = escapes('thief', 'hard', map, 60)
+    expect(medium).toBeGreaterThan(0.4)
+    expect(hard).toBeLessThanOrEqual(medium)
+    expect(hard).toBeGreaterThan(0.15)
+  }, 60_000)
+  it('stay fair for the squad', () => {
+    const easy = escapes('squad', 'easy', map, 60)
+    const hard = escapes('squad', 'hard', map, 60)
+    expect(easy).toBeLessThan(0.35)
+    expect(hard).toBeGreaterThanOrEqual(easy)
+    expect(hard).toBeLessThan(0.85)
   }, 60_000)
 })

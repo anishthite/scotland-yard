@@ -1,0 +1,82 @@
+import type { MapDef } from '../map'
+
+// The original board: all of London, from Wembley to Lewisham.
+export const london: MapDef = {
+  id: 'london',
+  name: 'Greater London',
+  blurb: 'The whole city. Long tube lines, nine bridges and a ferry that only the thief can take.',
+  banks: [
+    [
+      ['Wembley', 90, 70], ['Kilburn', 270, 100], ['Hampstead', 420, 55], ['Camden', 535, 120],
+      ["King's Cross", 655, 180], ['Highbury', 745, 90], ['Hackney', 900, 105], ['Stratford', 1090, 115],
+      ['Paddington', 300, 255], ['Baker Street', 415, 210], ['Euston', 565, 215], ['Angel', 765, 190],
+      ['Shoreditch', 862, 220], ['Bethnal Green', 958, 195], ['Mile End', 1035, 255], ['Bow', 1130, 220],
+      ['Notting Hill', 200, 310], ["Shepherd's Bush", 85, 310], ['Marble Arch', 390, 300], ['Oxford Circus', 488, 285],
+      ['Bloomsbury', 585, 285], ['Holborn', 672, 285], ['Barbican', 765, 270], ['Bank', 805, 345],
+      ["St Paul's", 725, 340], ['Liverpool Street', 872, 290], ['Whitechapel', 950, 310], ['Soho', 545, 345],
+      ['Covent Garden', 635, 345], ['Piccadilly', 470, 380], ['Hyde Park', 365, 375], ['Kensington', 250, 400],
+      ['Hammersmith', 70, 440], ["Earl's Court", 165, 455], ['Knightsbridge', 340, 450], ['Victoria', 440, 480],
+      ['Westminster', 540, 490], ['Trafalgar Square', 555, 415], ['Tower Hill', 880, 370], ['Wapping', 965, 378],
+      ['Limehouse', 1050, 335], ['Canary Wharf', 1080, 435], ['Chelsea', 315, 535], ['Fulham', 190, 550], ['Pimlico', 440, 555],
+    ],
+    [
+      ['Waterloo', 655, 490], ['Bankside', 725, 440], ['London Bridge', 812, 450], ['Bermondsey', 895, 485],
+      ['Rotherhithe', 970, 475], ['Deptford', 1000, 570], ['Greenwich', 1110, 590], ['Elephant & Castle', 735, 545],
+      ['Vauxhall', 540, 590], ['Kennington', 640, 585], ['Stockwell', 555, 675], ['Brixton', 640, 745],
+      ['Camberwell', 740, 645], ['Peckham', 860, 630], ['New Cross', 950, 665], ['Battersea', 390, 640],
+      ['Clapham', 435, 735], ['Putney', 110, 680], ['Wandsworth', 260, 700], ['Dulwich', 800, 735], ['Lewisham', 1060, 710],
+    ],
+  ],
+  river: [
+    [-900, 600], [-500, 590], [-260, 600], [-120, 590],
+    [-40, 560], [20, 520], [70, 530], [105, 590], [160, 628], [240, 618], [310, 590], [385, 592], [450, 605],
+    [495, 580], [525, 535], [592, 520], [605, 450], [655, 415], [725, 388], [805, 398], [885, 428], [965, 427],
+    [1015, 405], [1022, 470], [1050, 520], [1110, 520], [1145, 470], [1150, 410], [1185, 375], [1240, 370],
+    [1340, 385], [1500, 360], [1800, 370], [2100, 350],
+  ],
+  bridges: [
+    ['Fulham', 'Putney'], ['Chelsea', 'Battersea'], ['Pimlico', 'Vauxhall'], ['Westminster', 'Waterloo'],
+    ["St Paul's", 'Bankside'], ['Bank', 'London Bridge'], ['Tower Hill', 'Bermondsey'], ['Wapping', 'Rotherhithe'],
+    ['Canary Wharf', 'Greenwich'],
+  ],
+  bus: [
+    ['Wandsworth', 'Battersea', 'Victoria', 'Piccadilly', 'Oxford Circus', 'Camden', 'Hampstead'],
+    ['Hammersmith', 'Kensington', 'Hyde Park', 'Soho', 'Holborn', 'Barbican', 'Shoreditch', 'Hackney'],
+    ['Kilburn', 'Paddington', 'Knightsbridge', 'Chelsea', 'Fulham'],
+    ['Highbury', 'Angel', "St Paul's"],
+    ['Brixton', 'Kennington', 'Waterloo', 'Covent Garden', 'Bloomsbury', 'Camden'],
+    ['Lewisham', 'Deptford', 'Bermondsey', 'Elephant & Castle', 'Vauxhall'],
+    ['Greenwich', 'New Cross', 'Camberwell', 'Stockwell', 'Battersea', 'Putney'],
+    ["Shepherd's Bush", 'Paddington', 'Euston', 'Angel', 'Bethnal Green', 'Bow', 'Limehouse', 'Tower Hill'],
+    ['Dulwich', 'Peckham', 'London Bridge'],
+  ],
+  tube: [
+    ['Hammersmith', 'Notting Hill', 'Baker Street', "King's Cross", 'Liverpool Street', 'Mile End', 'Stratford'],
+    ["Shepherd's Bush", 'Marble Arch', 'Holborn', 'Bank', 'Mile End'],
+    ['Hampstead', 'Euston', 'Trafalgar Square', 'Waterloo', 'Elephant & Castle', 'Clapham'],
+    ['Highbury', "King's Cross", 'Oxford Circus', 'Victoria', 'Stockwell', 'Brixton'],
+    ['Wembley', 'Baker Street', 'Westminster', 'London Bridge', 'Canary Wharf', 'Stratford'],
+    ["Earl's Court", 'Victoria', 'Westminster', 'Tower Hill', 'Whitechapel'],
+  ],
+  ferry: [['Putney', 'Chelsea', 'Westminster', 'Tower Hill', 'Greenwich']],
+  parks: [
+    'M335 340q35-22 78-6l4 62q-40 20-84 6z',
+    'M440 120q38-22 62 4l4 62q-30 24-58 2z',
+    'M395 15q50-22 92 4l-10 26q-40 20-76 0z',
+    'M1105 615q52-8 78 26l-22 46q-40 8-64-26z',
+    'M335 650q20-18 36 0l-2 36q-20 12-38-4z',
+    'M960 85q52-30 76 8l-8 42q-40 18-66-8z',
+  ],
+  treasures: [
+    ['Bloomsbury', 'The Jade Mask', 3], ['Tower Hill', 'The Crown Jewels', 5], ['Kensington', 'A Dinosaur Egg', 2],
+    ['Bankside', 'The Lost Canvas', 3], ['Trafalgar Square', 'The Golden Frame', 4], ['Bank', 'The Gold Reserve', 5],
+    ['Knightsbridge', 'The Blue Diamond', 4], ['Greenwich', "The Navigator's Clock", 2], ['Westminster', 'The Great Seal', 4],
+    ['Covent Garden', 'The Opera Tiara', 3], ['Canary Wharf', 'The Bearer Bonds', 3], ['Camden', 'The Master Tape', 1],
+    ['Battersea', 'The Chrome Turbine', 1], ['Shoreditch', 'The Stolen Mural', 1], ['Baker Street', "The Detective's Pipe", 2],
+    ['Brixton', 'The Platinum Record', 1], ['Peckham', 'The Racing Trophy', 1], ['Notting Hill', 'The First Edition', 2],
+  ],
+  exits: [
+    ['Wembley', 'Helicopter'], ['Stratford', 'Night train'], ['Hammersmith', 'Getaway car'], ['Putney', 'Speedboat'],
+    ['Dulwich', 'Light aircraft'], ['Lewisham', 'Night coach'], ['Hampstead', 'Hot-air balloon'], ['Hackney', 'Motorbike'],
+  ],
+}

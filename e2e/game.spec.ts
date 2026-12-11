@@ -62,3 +62,14 @@ test('phone: nothing scrolls and stations can be tapped', async ({ page }) => {
   await move(page)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
 })
+
+test('every map can be picked and played', async ({ page }) => {
+  for (const name of ['West End', 'Docklands', 'Richmond & the West', 'Greater London']) {
+    await page.getByText(name, { exact: true }).click()
+    await page.getByRole('button', { name: /Play the thief/ }).click()
+    await expect(page.getByRole('group', { name: `Map of ${name}` })).toBeVisible()
+    await move(page)
+    await expect(page.locator('.tickets li')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Menu' }).click()
+  }
+})

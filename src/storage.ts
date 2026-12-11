@@ -1,5 +1,5 @@
 import { LAST_TURN, type Game, type Level, type Role } from './game/engine'
-import { STATIONS } from './game/map'
+import { isMapId, mapOf, type MapId } from './game/maps'
 
 const SAVE = 'london-pursuit/game/2'
 const RECORDS = 'london-pursuit/records/2'
@@ -7,7 +7,7 @@ const PREFS = 'london-pursuit/prefs/2'
 
 export interface Line { played: number; won: number; best: number }
 export interface Records { lines: Partial<Record<`${Role}-${Level}`, Line>>; daily: { date: string; haul: number; won: boolean } | null }
-export interface Prefs { muted: boolean; belief: boolean; level: Level }
+export interface Prefs { muted: boolean; belief: boolean; level: Level; map: MapId }
 
 const read = (key: string): unknown => {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') } catch { return null }
@@ -21,14 +21,19 @@ const write = (key: string, value: unknown) => {
 
 export function loadGame(): Game | null {
   const g = read(SAVE) as Game | null
-  const station = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < STATIONS.length
-  const ok = g && g.version === 2 && !g.result && g.turn >= 1 && g.turn <= LAST_TURN && station(g.thief?.at) &&
-    Array.isArray(g.squad) && g.squad.every(station) && Array.isArray(g.belief) && g.belief.length === STATIONS.length
+  if (!g || (g.map !== undefined && !isMapId(g.map))) return null
+  const size = mapOf(g).stations.length
+  const station = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < size
+  const ok = g.version === 2 && !g.result && g.turn >= 1 && g.turn <= LAST_TURN && station(g.thief?.at) &&
+    Array.isArray(g.squad) && g.squad.every(station) && Array.isArray(g.belief) && g.belief.length === size
   return ok ? g : null
 }
 export const saveGame = (g: Game | null) => write(SAVE, g && !g.result ? g : null)
 export const loadRecords = (): Records => ({ lines: {}, daily: null, ...(read(RECORDS) as Partial<Records> | null) })
-export const loadPrefs = (): Prefs => ({ muted: false, belief: true, level: 'easy', ...(read(PREFS) as Partial<Prefs> | null) })
+export function loadPrefs(): Prefs {
+  const p: Prefs = { muted: false, belief: true, level: 'easy', map: 'london', ...(read(PREFS) as Partial<Prefs> | null) }
+  return isMapId(p.map) ? p : { ...p, map: 'london' }
+}
 export const savePrefs = (p: Prefs) => write(PREFS, p)
 
 export function recordResult(g: Game): Records {

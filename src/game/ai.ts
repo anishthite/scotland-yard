@@ -4,7 +4,7 @@ import {
   cameraArea, exitsOpen, isHour, LAST_TURN, LOOT_NEEDED, lootCount, random, spreadBelief, squadMoves, thiefMoves,
   type Game, type Level, type ThiefMove, type ThiefOptions, type Ticket,
 } from './engine'
-import { DIST, LAND, LINKS, THIEF_DIST } from './map'
+import { mapOf } from './maps'
 
 const noise = (g: Game, salt: number) => random((g.seed ^ Math.imul(g.steps.length * 64 + g.cursor + 1, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b)) >>> 0)()
 
@@ -14,12 +14,13 @@ const targets = (g: Pick<Game, 'treasures' | 'exits'>) =>
 
 /** Guess one thief move ahead, leaning towards stations that are closer to a target. */
 function forecast(g: Game): number[] {
+  const { links, thiefDist } = mapOf(g)
   const goals = targets(g)
   const next = new Array<number>(g.belief.length).fill(0)
   g.belief.forEach((w, s) => {
     if (!w) return
-    const ways = [...new Set(LINKS[s].map((l) => l.to))].filter((t) => !g.squad.includes(t))
-    const pull = ways.map((t) => Math.exp(-0.7 * Math.min(...goals.map((x) => THIEF_DIST[t][x]))))
+    const ways = [...new Set(links[s].map((l) => l.to))].filter((t) => !g.squad.includes(t))
+    const pull = ways.map((t) => Math.exp(-0.7 * Math.min(...goals.map((x) => thiefDist[t][x]))))
     const total = pull.reduce((a, b) => a + b, 0)
     ways.forEach((t, i) => { next[t] += (w * pull[i]) / total })
   })
@@ -32,6 +33,7 @@ const NOISE: Record<Level, number> = { easy: 1.1, medium: 0.25, hard: 0.02 }
 export function chooseDetective(g: Game): number | null {
   const moves = squadMoves(g)
   if (!moves.length) return null
+  const { dist } = mapOf(g)
   const ahead = forecast(g)
   const others = g.squad.filter((_, i) => i !== g.cursor)
   let best = moves[0]
@@ -40,8 +42,8 @@ export function chooseDetective(g: Game): number | null {
     let score = g.belief[m] * 30 // the arrest itself
     ahead.forEach((w, s) => {
       if (!w) return
-      const mine = DIST[m][s]
-      const nearest = Math.min(mine, ...others.map((o) => DIST[o][s]))
+      const mine = dist[m][s]
+      const nearest = Math.min(mine, ...others.map((o) => dist[o][s]))
       score -= w * (nearest * 1.2 + mine * 0.8) // cover what nobody covers, but keep closing in
       if (mine <= 1) score += w * 1.5
     })
@@ -60,8 +62,8 @@ export function chooseGadget(g: Game): { kind: 'camera'; at: number } | { kind: 
     // The most useful sweep splits the belief in half.
     let at = 0
     let gap = Infinity
-    LAND.forEach((_, s) => {
-      const p = cameraArea(s).reduce((sum, t) => sum + g.belief[t], 0)
+    mapOf(g).land.forEach((_, s) => {
+      const p = cameraArea(g, s).reduce((sum, t) => sum + g.belief[t], 0)
       if (Math.abs(p - 0.5) < gap) { gap = Math.abs(p - 0.5); at = s }
     })
     return { kind: 'camera', at }
@@ -71,7 +73,7 @@ export function chooseGadget(g: Game): { kind: 'camera'; at: number } | { kind: 
 
 /** Chance of arrest this turn if the thief stands on `to` and the squad holds `belief`. */
 export function arrestRisk(g: Game, to: number, belief: number[], seen: boolean): number {
-  const near = g.squad.filter((s) => DIST[s][to] <= 1).length
+  const near = g.squad.filter((s) => mapOf(g).dist[s][to] <= 1).length
   if (!near) return 0
   if (seen) return 1
   const p = belief[to]
@@ -82,24 +84,26 @@ export function arrestRisk(g: Game, to: number, belief: number[], seen: boolean)
 
 /** Shortest remaining plan: enough treasures, then an exit. */
 function planLength(g: Game, from: number, taken: Set<number>): number {
+  const { dist, thiefDist } = mapOf(g)
   const left = g.treasures.filter((t) => !t.taken && !taken.has(t.at)).map((t) => t.at)
-  const danger = (s: number) => g.squad.reduce((n, d) => n + (DIST[d][s] <= 1 ? 0.9 : DIST[d][s] === 2 ? 0.3 : 0), 0)
+  const danger = (s: number) => g.squad.reduce((n, d) => n + (dist[d][s] <= 1 ? 0.9 : dist[d][s] === 2 ? 0.3 : 0), 0)
   const walk = (pos: number, need: number, rest: number[]): number => {
-    if (need <= 0) return Math.min(...g.exits.map((e) => THIEF_DIST[pos][e.at] + danger(e.at)))
-    return Math.min(...rest.map((t) => THIEF_DIST[pos][t] + danger(t) * 0.8 + walk(t, need - 1, rest.filter((r) => r !== t))))
+    if (need <= 0) return Math.min(...g.exits.map((e) => thiefDist[pos][e.at] + danger(e.at)))
+    return Math.min(...rest.map((t) => thiefDist[pos][t] + danger(t) * 0.8 + walk(t, need - 1, rest.filter((r) => r !== t))))
   }
   return walk(from, LOOT_NEEDED - lootCount(g) - taken.size, left)
 }
 
 function scoreStep(g: Game, move: ThiefMove, ticket: Ticket, endsTurn: boolean): number {
+  const { dist, links } = mapOf(g)
   const robs = g.treasures.some((t) => t.at === move.to && !t.taken)
   if (exitsOpen(g) && g.exits.some((e) => e.at === move.to)) return 1000
   const seen = robs || (endsTurn && isHour(g.turn))
   const belief = seen ? [] : spreadBelief(g, g.belief, ticket)
   const risk = endsTurn ? arrestRisk(g, move.to, belief, seen) : 0
   const plan = planLength(g, move.to, new Set(robs ? [move.to] : []))
-  const nearest = [...g.squad.map((s) => DIST[s][move.to])].sort((a, b) => a - b)
-  const room = LINKS[move.to].filter((l) => g.squad.every((s) => DIST[s][l.to] > 1)).length
+  const nearest = [...g.squad.map((s) => dist[s][move.to])].sort((a, b) => a - b)
+  const room = links[move.to].filter((l) => g.squad.every((s) => dist[s][l.to] > 1)).length
   const slack = LAST_TURN - g.turn - plan
   let score = -risk * RISK - plan * (slack < 3 ? 4 : 1.7)
   score += Math.min(nearest[0], 3) * (seen ? 1.6 : 0.7) + Math.min(nearest[1] ?? 3, 3) * 0.4 + Math.min(room, 5) * 0.45
