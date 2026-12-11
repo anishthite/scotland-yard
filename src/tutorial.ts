@@ -1,4 +1,4 @@
-// The guided first heist: a fixed night on the Greater London map where each step asks for one thing.
+// The guided first heist: a fixed night on the London map where each step asks for one thing.
 // The detectives follow a script so the lesson always plays out the same way.
 import { newGame, type Game } from './game/engine'
 import type { Ride } from './game/map'

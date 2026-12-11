@@ -12,6 +12,8 @@ import { loadGame, loadPrefs, loadRecords, recordResult, saveGame, savePrefs, ty
 import { THIEF_LESSON, type Lesson } from './tutorial'
 
 const RIDE: Record<Ticket, string> = { cab: 'Cab', bus: 'Bus', tube: 'Tube', ferry: 'Ferry', smoke: 'Hidden' }
+/** A ride's name in this city: the fast line is the Subway in New York and the Métro in Paris. */
+const rideName = (g: Game, ride: Ticket) => (ride === 'tube' ? mapOf(g).metro : RIDE[ride])
 const LEVELS: Level[] = ['easy', 'medium', 'hard']
 const LEVEL_NAME: Record<Level, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
 const today = () => new Date().toLocaleDateString('en-CA')
@@ -41,7 +43,7 @@ function Rules({ onClose }: { onClose: () => void }) {
         <ul className="rides">
           <li><i className="ride cab">Cab</i> one stop, along the thin grey lines.</li>
           <li><i className="ride bus">Bus</i> further, along the red lines.</li>
-          <li><i className="ride tube">Tube</i> furthest, between blue tube stations.</li>
+          <li><i className="ride tube">Tube</i> furthest, between blue stations. Each city has its own name for it: Subway, Métro, BART.</li>
           <li><i className="ride ferry">Ferry</i> along the river. Thief only.</li>
         </ul>
         <p>Nobody can move onto a station a detective is standing on.</p>
@@ -136,7 +138,7 @@ function Log({ game }: { game: Game }) {
   game.steps.forEach((s, i) => {
     const loot = s.seen === 'alarm' && game.treasures.find((t) => t.at === s.to)
     const dashed = game.steps.filter((o) => o.turn === s.turn).length > 1
-    const ride = <i className={`ride ${s.ticket}`}>{RIDE[s.ticket]}</i>
+    const ride = <i className={`ride ${s.ticket}`}>{rideName(game, s.ticket)}</i>
     const who = you === 'thief' ? 'You' : 'Thief'
     const where = reveal || s.seen ? <> to <b>{place(s.to)}</b></> : null
     add(s.turn, {
@@ -186,10 +188,10 @@ function ending(g: Game): { title: string; text: string } {
   switch (r.reason) {
     case 'escaped': return you
       ? { title: `Away with £${r.haul}m`, text: r.haul >= 14 ? 'Nobody has ever taken more in one night.' : 'A clean getaway. There was more out there, though.' }
-      : { title: 'The thief got away', text: `£${r.haul}m left London from ${place(g.thief.at)}.` }
+      : { title: 'The thief got away', text: `£${r.haul}m left ${mapOf(g).name} from ${place(g.thief.at)}.` }
     case 'caught': return { title: you ? 'Caught' : 'Got them', text: `Detective ${(r.by ?? 0) + 1} made the arrest at ${place(g.thief.at)}.` }
     case 'cornered': return { title: won ? 'Cornered' : 'Nowhere to go', text: `Every way out of ${place(g.thief.at)} was blocked.` }
-    case 'midnight': return { title: you ? 'Too late' : 'London is sealed', text: 'Midnight came and the getaways were shut down.' }
+    case 'midnight': return { title: you ? 'Too late' : `${mapOf(g).name} is sealed`, text: 'Midnight came and the getaways were shut down.' }
     case 'quit': return { title: 'Case closed', text: you ? 'You gave yourself up.' : 'You called off the search.' }
   }
 }
@@ -239,7 +241,7 @@ function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
     const thiefSees = g.role === 'thief'
     if (step.seen === 'alarm') setNews(thiefSees ? `You took ${loot?.name}. The alarm is ringing.` : `Alarm at ${place(to)}! ${loot?.name} is gone.`)
     else if (step.seen === 'hour') setNews(thiefSees ? `The city cameras caught you at ${place(to)}.` : `Cameras spotted the thief at ${place(to)}.`)
-    else setNews(thiefSees ? '' : options.smoke ? 'The thief moved without being noticed.' : `The thief took a ${RIDE[ride].toLowerCase()}.`)
+    else setNews(thiefSees ? '' : options.smoke ? 'The thief moved without being noticed.' : `The thief took ${ride === 'tube' ? `the ${mapOf(game).metro}` : `a ${RIDE[ride].toLowerCase()}`}.`)
     setGame(next)
   }, [])
 
@@ -387,7 +389,7 @@ function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
         {choices.length > 1 && (
           <div className="ways" role="group" aria-label={`How to get to ${place(picked!)}`}>
             <b>To {place(picked!)} by</b>
-            {choices.map((m) => <button key={m.ride} className={`ride ${m.ride}`} onClick={() => go(m.to, m.ride)}>{RIDE[m.ride]}</button>)}
+            {choices.map((m) => <button key={m.ride} className={`ride ${m.ride}`} onClick={() => go(m.to, m.ride)}>{rideName(game, m.ride)}</button>)}
             <button className="plain" onClick={() => setPicked(null)}>Cancel</button>
           </div>
         )}

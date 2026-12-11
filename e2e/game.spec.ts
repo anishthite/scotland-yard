@@ -72,7 +72,7 @@ test('phone: nothing scrolls and stations can be tapped', async ({ page }) => {
 })
 
 test('every map can be picked and played', async ({ page }) => {
-  for (const name of ['West End', 'Docklands', 'Richmond & the West', 'Greater London']) {
+  for (const name of ['New York', 'San Francisco', 'Paris', 'Tokyo', 'Berlin', 'London']) {
     await page.getByText(name, { exact: true }).click()
     await page.getByRole('button', { name: /Play the thief/ }).click()
     await expect(page.getByRole('group', { name: `Map of ${name}` })).toBeVisible()

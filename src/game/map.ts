@@ -15,8 +15,8 @@ export interface MapDef {
   blurb: string
   /** Stations on each bank of the river, as [name, x, y]. Cabs never cross the river except on a bridge. */
   banks: [string, number, number][][]
-  /** The river's centre line, running past both edges of the map. Empty for a map without one. */
-  river: Point[]
+  /** The centre line of each river or stretch of bay, each running past the edge of the map or into another. */
+  water: Point[][]
   bridges: [string, string][]
   bus: string[][]
   tube: string[][]
@@ -27,6 +27,8 @@ export interface MapDef {
   exits: [string, string][]
   /** Longest cab ride, in map units. */
   cabReach?: number
+  /** What the city calls its fastest line: Tube, Subway, Métro... */
+  metro?: string
 }
 
 export interface CityMap {
@@ -42,7 +44,8 @@ export interface CityMap {
   dist: number[][]
   /** Moves needed if the ferry is allowed. */
   thiefDist: number[][]
-  river: Point[]
+  water: Point[][]
+  metro: string
   parks: string[]
   treasures: TreasureSpot[]
   exits: ExitSpot[]
@@ -175,7 +178,8 @@ export function buildMap(def: MapDef): CityMap {
     land,
     dist: allDistances(land),
     thiefDist: allDistances(any),
-    river: def.river,
+    water: def.water,
+    metro: def.metro ?? 'Tube',
     parks: def.parks,
     treasures: def.treasures.map(([s, name, value]) => ({ at: at(s), name, value })),
     exits: def.exits.map(([s, name]) => ({ at: at(s), name })),

@@ -136,7 +136,9 @@ ol, ul { list-style: none; padding: 0; }
 /* Menu */
 .home { position: relative; height: 100dvh; overflow: hidden; }
 .backdrop { position: absolute; inset: 0 0 0 400px; pointer-events: none; }
-.intro { position: relative; width: 400px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 28px; background: var(--ink); color: #fff; }
+.intro { position: relative; width: 400px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 28px; background: var(--ink); color: #fff; }
+/* Centred while it fits; when it doesn't, it scrolls from the top instead of hiding the title. */
+.intro > :first-child { margin-top: auto; } .intro > :last-child { margin-bottom: auto; }
 h1 { font-size: 60px; line-height: .95; } .lead { font-size: 18px; margin-bottom: 10px; color: #dbe2f3; }
 .go { flex-shrink: 0; padding: 14px 18px; text-align: left; border-radius: 8px; color: var(--ink); } .go b { display: block; font-size: 25px; line-height: 1.2; }
 .as-thief { background: var(--thief); } .learn { background: var(--gold); }
@@ -146,7 +148,7 @@ h1 { font-size: 60px; line-height: .95; } .lead { font-size: 18px; margin-bottom
 .levels span { display: grid; place-items: center; min-height: 44px; border-radius: 6px; background: #2a3a66; font-weight: 600; }
 .levels input:checked + span { background: #fff; color: var(--ink); } .levels input:focus-visible + span { outline: 3px solid var(--gold); outline-offset: 2px; }
 .intro .plain { text-align: left; padding: 0; }
-.maps { border: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .maps legend { margin-bottom: 5px; }
+.maps { border: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .maps legend { margin-bottom: 5px; }
 .maps label { cursor: pointer; } .maps input { position: absolute; opacity: 0; }
 .maps span { display: grid; place-items: center; min-height: 40px; padding: 4px 8px; border-radius: 6px; background: #2a3a66; text-align: center; line-height: 1.15; font-size: 15px; }
 .maps b { font-weight: 600; }
