@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { exitsOpen, type Game } from './game/engine'
-import { at, DIST, EDGES, LINKS, STATIONS, THAMES, type Edge } from './game/map'
+import type { CityMap, Edge, LabelSide, Station } from './game/map'
+import { mapOf } from './game/maps'
 
 const WORLD = { x: -30, y: 0, w: 1250, h: 800 }
 interface View { cx: number; cy: number; w: number }
@@ -14,15 +15,18 @@ function curve(pts: [number, number][]) {
   }
   return d
 }
-const RIVER = curve([[-900, 600], [-500, 590], [-260, 600], [-120, 590], ...THAMES, [1340, 385], [1500, 360], [1800, 370], [2100, 350]])
-const FERRY_VIA: Record<string, [number, number]> = {
-  [`${at('Putney')}`]: [190, 660], [`${at('Chelsea')}`]: [450, 655], [`${at('Westminster')}`]: [650, 370], [`${at('Tower Hill')}`]: [1020, 440],
+/** A ferry follows the river between its two piers. */
+function ferryPath(m: CityMap, a: Station, b: Station) {
+  const nearest = (s: Station) => m.river.reduce((best, p, i) => (Math.hypot(p[0] - s.x, p[1] - s.y) < Math.hypot(m.river[best][0] - s.x, m.river[best][1] - s.y) ? i : best), 0)
+  const [i, j] = [nearest(a), nearest(b)]
+  const along = i <= j ? m.river.slice(i, j + 1) : m.river.slice(j, i + 1).reverse()
+  return curve([[a.x, a.y], ...along, [b.x, b.y]])
 }
 
-function edgePath(e: Edge) {
-  const a = STATIONS[e.a]
-  const b = STATIONS[e.b]
-  if (e.ride === 'ferry') return `M${a.x},${a.y}Q${FERRY_VIA[e.a]} ${b.x},${b.y}`
+function edgePath(m: CityMap, e: Edge) {
+  const a = m.stations[e.a]
+  const b = m.stations[e.b]
+  if (e.ride === 'ferry') return ferryPath(m, a, b)
   if (e.ride === 'cab') return `M${a.x},${a.y}L${b.x},${b.y}`
   // Bow buses and tubes to opposite sides so routes that share a street stay readable.
   const len = Math.hypot(b.x - a.x, b.y - a.y)
@@ -33,29 +37,47 @@ function edgePath(e: Edge) {
   return `M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}`
 }
 const ORDER = { cab: 0, ferry: 1, bus: 2, tube: 3 }
-const ROUTES = [...EDGES].sort((p, q) => ORDER[p.ride] - ORDER[q.ride]).map((e) => ({ ...e, d: edgePath(e) }))
-const HUBS = new Set(STATIONS.filter((s) => LINKS[s.id].some((l) => l.ride === 'tube')).map((s) => s.id))
-const STOPS = new Set(STATIONS.filter((s) => LINKS[s.id].some((l) => l.ride === 'bus')).map((s) => s.id))
 
-/** The streets never change, so they are drawn once. */
-function Streets() {
-  return useMemo(() => (
-    <g aria-hidden="true">
-      <g className="park">
-        <path d="M335 340q35-22 78-6l4 62q-40 20-84 6z" />
-        <path d="M440 120q38-22 62 4l4 62q-30 24-58 2z" />
-        <path d="M395 15q50-22 92 4l-10 26q-40 20-76 0z" />
-        <path d="M1105 615q52-8 78 26l-22 46q-40 8-64-26z" />
-        <path d="M335 650q20-18 36 0l-2 36q-20 12-38-4z" />
-        <path d="M960 85q52-30 76 8l-8 42q-40 18-66-8z" />
-      </g>
-      <path className="river" d={RIVER} />
-      {ROUTES.map((r, i) => <path key={i} className={`route ${r.ride}`} d={r.d} />)}
-    </g>
-  ), [])
+/** Everything about a board that never changes during a game, worked out once per map. */
+const drawn = new Map<string, ReturnType<typeof draw>>()
+function draw(m: CityMap) {
+  return {
+    river: m.river.length ? curve(m.river) : null,
+    routes: [...m.edges].sort((p, q) => ORDER[p.ride] - ORDER[q.ride]).map((e) => ({ ...e, d: edgePath(m, e) })),
+    hubs: new Set(m.stations.filter((s) => m.links[s.id].some((l) => l.ride === 'tube')).map((s) => s.id)),
+    stops: new Set(m.stations.filter((s) => m.links[s.id].some((l) => l.ride === 'bus')).map((s) => s.id)),
+  }
+}
+const drawing = (m: CityMap) => {
+  if (!drawn.has(m.id)) drawn.set(m.id, draw(m))
+  return drawn.get(m.id)!
 }
 
-const pos = (station: number) => ({ transform: `translate(${STATIONS[station].x}px, ${STATIONS[station].y}px)` })
+/** The streets never change, so they are drawn once. */
+function Streets({ map }: { map: CityMap }) {
+  return useMemo(() => {
+    const { river, routes } = drawing(map)
+    return (
+      <g aria-hidden="true">
+        <g className="park">{map.parks.map((d, i) => <path key={i} d={d} />)}</g>
+        {river && <path className="river" d={river} />}
+        {routes.map((r, i) => <path key={i} className={`route ${r.ride}`} d={r.d} />)}
+      </g>
+    )
+  }, [map])
+}
+
+const LABEL: Record<LabelSide, { x: number; y: number; anchor: 'middle' | 'start' | 'end' }> = {
+  s: { x: 0, y: 1, anchor: 'middle' }, n: { x: 0, y: -1, anchor: 'middle' }, e: { x: 1, y: 0, anchor: 'start' }, w: { x: -1, y: 0, anchor: 'end' },
+}
+
+/** A station's name, on the side the map chose for it. Names never go above a treasure or getaway marker. */
+function Label({ station, gap, marked }: { station: Station; gap: number; marked: boolean }) {
+  const side = LABEL[station.label === 'n' && marked ? 's' : station.label]
+  return (
+    <text x={side.x * (gap + 2)} y={side.y > 0 ? gap + 13 : side.y < 0 ? -gap - 3 : 5} textAnchor={side.anchor}>{station.name}</text>
+  )
+}
 
 export interface BoardProps {
   game: Game
@@ -71,6 +93,10 @@ export interface BoardProps {
 }
 
 export function Board({ game, legal, origin, picked, aiming, showBelief, trail, thiefAt, still = false, onPick }: BoardProps) {
+  const map = mapOf(game)
+  const STATIONS = map.stations
+  const { routes: ROUTES, hubs: HUBS, stops: STOPS } = drawing(map)
+  const pos = (station: number) => ({ transform: `translate(${STATIONS[station].x}px, ${STATIONS[station].y}px)` })
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 1000, h: 700 })
   const [view, setView] = useState<View | null>(null) // null means "show all of London"
@@ -169,6 +195,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(s) }
   }
 
+  const marked = new Set([...game.treasures, ...game.exits].map((t) => t.at))
   const legalSet = new Set(legal)
   const occupied = new Set([...game.squad, ...(thiefAt === null ? [] : [thiefAt])])
   const live = new Set(origin === null ? [] : legal)
@@ -179,8 +206,8 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
 
   return (
     <div className="board" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}>
-      <svg viewBox={`${v.cx - v.w / 2} ${v.cy - h / 2} ${v.w} ${h}`} role="group" aria-label="Map of London">
-        <Streets />
+      <svg viewBox={`${v.cx - v.w / 2} ${v.cy - h / 2} ${v.w} ${h}`} role="group" aria-label={`Map of ${map.name}`}>
+        <Streets map={map} />
 
         {showBelief && game.belief.map((w, s) => w > 0 && (
           <circle key={s} className="belief" cx={STATIONS[s].x} cy={STATIONS[s].y} r={22 + 16 * Math.sqrt(w / topBelief)} opacity={0.22 + 0.4 * (w / topBelief)} />
@@ -196,7 +223,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
 
         {STATIONS.map((s) => {
           const can = legalSet.has(s.id)
-          const reach = can && isThief && !aiming && game.squad.some((d) => DIST[d][s.id] <= 1)
+          const reach = can && isThief && !aiming && game.squad.some((d) => map.dist[d][s.id] <= 1)
           return (
             <g
               key={s.id}
@@ -212,7 +239,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
               {can && !aiming && <circle className="halo" r={17} />}
               {reach && <circle className="reach" r={23} />}
               <circle className="dot" r={HUBS.has(s.id) ? 9 : 7} />
-              <text y={can && !aiming ? 38 : occupied.has(s.id) ? 35 : 24}>{s.name}</text>
+              <Label station={s} gap={can && !aiming ? 22 : occupied.has(s.id) ? 21 : 11} marked={marked.has(s.id)} />
             </g>
           )
         })}

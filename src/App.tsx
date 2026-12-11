@@ -5,23 +5,26 @@ import {
   clock, exitsOpen, haul, isHour, LAST_TURN, LOOT_NEEDED, lootCount, moveDetective, moveThief, newGame, quit, squadMoves, thiefMoves,
   useCamera as sweepCamera, useHelicopter as flyHelicopter, type Game, type Level, type Role, type Ticket,
 } from './game/engine'
-import { STATIONS, THIEF_DIST, type Ride } from './game/map'
+import type { Ride } from './game/map'
+import { MAP_IDS, MAPS, mapOf, type MapId } from './game/maps'
 import { setMuted, sounds, unlockSound } from './sound'
 import { loadGame, loadPrefs, loadRecords, recordResult, saveGame, savePrefs, type Prefs } from './storage'
 
 const RIDE: Record<Ticket, string> = { cab: 'Cab', bus: 'Bus', tube: 'Tube', ferry: 'Ferry', smoke: 'Hidden' }
 const LEVELS: Level[] = ['easy', 'medium', 'hard']
 const LEVEL_NAME: Record<Level, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
-const place = (s: number) => STATIONS[s].name
 const today = () => new Date().toLocaleDateString('en-CA')
 const dailySeed = (date: string) => [...date].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261)
 const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
+/** Today's case moves round the boards, one a day. */
+const dailyMap = (date: string): MapId => MAP_IDS[dailySeed(date) % MAP_IDS.length]
+type Start = (role: Role, level: Level, seed: number, map: MapId, daily?: string) => void
 
 function Home({ prefs, saved, onPrefs, onStart, onResume }: {
   prefs: Prefs; saved: Game | null; onPrefs: (p: Prefs) => void
-  onStart: (role: Role, level: Level, seed: number, daily?: string) => void; onResume: () => void
+  onStart: Start; onResume: () => void
 }) {
-  const backdrop = useMemo(() => newGame('thief', 'medium', dailySeed(today())), [])
+  const backdrop = useMemo(() => newGame('thief', 'medium', dailySeed(today()), null, prefs.map), [prefs.map])
   const records = useMemo(loadRecords, [])
   const doneToday = records.daily?.date === today() ? records.daily : null
   const thief = records.lines[`thief-${prefs.level}`]
@@ -34,11 +37,11 @@ function Home({ prefs, saved, onPrefs, onStart, onResume }: {
       <div className="intro">
         <h1>London Pursuit</h1>
         <p className="lead">Three treasures, one getaway, and the police know every time an alarm goes off. Be gone by midnight.</p>
-        {saved && <button className="go resume" onClick={onResume}><b>Carry on</b><span>{saved.role === 'thief' ? 'Thief' : 'Squad'}, {clock(saved.turn - 1)}pm</span></button>}
-        <button className="go as-thief" onClick={() => onStart('thief', prefs.level, freshSeed())}>
+        {saved && <button className="go resume" onClick={onResume}><b>Carry on</b><span>{saved.role === 'thief' ? 'Thief' : 'Squad'} in {mapOf(saved).name}, {clock(saved.turn - 1)}pm</span></button>}
+        <button className="go as-thief" onClick={() => onStart('thief', prefs.level, freshSeed(), prefs.map)}>
           <b>Play the thief</b><span>{thief?.played ? `Escaped ${thief.won} of ${thief.played}. Best haul £${thief.best}m` : 'Steal, hide and run'}</span>
         </button>
-        <button className="go as-squad" onClick={() => onStart('squad', prefs.level, freshSeed())}>
+        <button className="go as-squad" onClick={() => onStart('squad', prefs.level, freshSeed(), prefs.map)}>
           <b>Run the squad</b><span>{squad?.played ? `Won ${squad.won} of ${squad.played}` : 'Read the trail and close in'}</span>
         </button>
         <fieldset className="levels">
@@ -47,7 +50,14 @@ function Home({ prefs, saved, onPrefs, onStart, onResume }: {
             <label key={l}><input type="radio" name="level" checked={prefs.level === l} onChange={() => onPrefs({ ...prefs, level: l })} /><span>{LEVEL_NAME[l]}</span></label>
           ))}
         </fieldset>
-        <button className="plain" onClick={() => onStart('thief', 'medium', dailySeed(today()), today())}>
+        <fieldset className="maps">
+          <legend>Map</legend>
+          {MAP_IDS.map((id) => (
+            <label key={id}><input type="radio" name="map" checked={prefs.map === id} onChange={() => onPrefs({ ...prefs, map: id })} /><span><b>{MAPS[id].name}</b></span></label>
+          ))}
+          <p>{MAPS[prefs.map].blurb}</p>
+        </fieldset>
+        <button className="plain" onClick={() => onStart('thief', 'medium', dailySeed(today()), dailyMap(today()), today())}>
           {doneToday ? `Today's case: ${doneToday.won ? `£${doneToday.haul}m` : 'caught'}. Play it again` : "Play today's case, the same for everyone"}
         </button>
       </div>
@@ -72,6 +82,7 @@ function Clock({ game }: { game: Game }) {
 }
 
 function ending(g: Game): { title: string; text: string } {
+  const place = (s: number) => mapOf(g).stations[s].name
   const r = g.result!
   const won = r.winner === g.role
   const you = g.role === 'thief'
@@ -87,10 +98,11 @@ function ending(g: Game): { title: string; text: string } {
 }
 
 function Play({ initial, prefs, onPrefs, onHome, onStart }: {
-  initial: Game; prefs: Prefs; onPrefs: (p: Prefs) => void; onHome: () => void
-  onStart: (role: Role, level: Level, seed: number, daily?: string) => void
+  initial: Game; prefs: Prefs; onPrefs: (p: Prefs) => void; onHome: () => void; onStart: Start
 }) {
   const [game, setGame] = useState(initial)
+  const map = mapOf(game)
+  const place = (s: number) => map.stations[s].name
   const [news, setNews] = useState('')
   const [smoke, setSmoke] = useState(false)
   const [dash, setDash] = useState(false)
@@ -105,12 +117,13 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
   const moves = useMemo(() => thiefMoves(game), [game])
   const legal = useMemo(() => {
     if (!myTurn) return []
-    if (aiming) return STATIONS.map((s) => s.id)
+    if (aiming) return map.stations.map((s) => s.id)
     return you === 'thief' ? [...new Set(moves.map((m) => m.to))] : squadMoves(game)
-  }, [game, myTurn, aiming, you, moves])
+  }, [game, myTurn, aiming, you, moves, map])
 
   /** Apply a thief move and tell the player what the other side learned from it. */
   const thiefGoes = useCallback((g: Game, to: number, ride: Ride, options: { smoke?: boolean; dash?: boolean }) => {
+    const place = (s: number) => mapOf(g).stations[s].name
     const next = moveThief(g, { to, ride }, options)
     if (next === g) return
     const step = next.steps[next.steps.length - 1]
@@ -136,6 +149,7 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
         if (c) thiefGoes(game, c.move.to, c.move.ride, c.options)
         return
       }
+      const place = (s: number) => mapOf(game).stations[s].name
       const gadget = chooseGadget(game)
       if (gadget?.kind === 'helicopter') {
         sounds.seen()
@@ -211,8 +225,8 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
 
   const loot = lootCount(game)
   const goals = exitsOpen(game) ? game.exits : game.treasures.filter((t) => !t.taken)
-  const nearest = [...goals].sort((a, b) => THIEF_DIST[game.thief.at][a.at] - THIEF_DIST[game.thief.at][b.at])[0]
-  const steps = nearest && THIEF_DIST[game.thief.at][nearest.at]
+  const nearest = [...goals].sort((a, b) => map.thiefDist[game.thief.at][a.at] - map.thiefDist[game.thief.at][b.at])[0]
+  const steps = nearest && map.thiefDist[game.thief.at][nearest.at]
   const open = exitsOpen(game)
   const beginner = game.steps.length < 4 && !(loadRecords().lines[`${you}-${game.level}`]?.played)
   let prompt: string
@@ -256,8 +270,8 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
             <h2>{end.title}</h2>
             <p>{end.text}</p>
             <div className="row">
-              <button className="key main" onClick={() => onStart(you, game.level, freshSeed())}>Play again</button>
-              <button className="key" onClick={() => onStart(you, game.level, game.seed, game.daily ?? undefined)}>Same case</button>
+              <button className="key main" onClick={() => onStart(you, game.level, freshSeed(), game.map ?? 'london')}>Play again</button>
+              <button className="key" onClick={() => onStart(you, game.level, game.seed, game.map ?? 'london', game.daily ?? undefined)}>Same case</button>
               <button className="key" onClick={() => setReplay(0)}>Replay route</button>
               <button className="key" onClick={onHome}>Menu</button>
             </div>
@@ -320,7 +334,7 @@ export function App() {
   const changePrefs = (p: Prefs) => { setPrefs(p); savePrefs(p) }
   useEffect(() => setMuted(prefs.muted), [prefs.muted])
   const open = (game: Game) => { unlockSound(); setSession((s) => ({ id: (s?.id ?? 0) + 1, game })) }
-  const start = (role: Role, level: Level, seed: number, daily?: string) => open(newGame(role, level, seed, daily ?? null))
+  const start: Start = (role, level, seed, map, daily) => open(newGame(role, level, seed, daily ?? null, map))
 
   if (!session) {
     const saved = loadGame()

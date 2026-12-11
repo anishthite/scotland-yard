@@ -1,5 +1,6 @@
 // Rules. Pure functions over plain data: no DOM, no clock, no hidden randomness.
-import { DIST, EXITS, LAND, LINKS, STATIONS, TREASURES, type ExitSpot, type Ride, type TreasureSpot } from './map'
+import type { ExitSpot, Ride, TreasureSpot } from './map'
+import { mapOf, MAPS, type MapId } from './maps'
 
 export type Role = 'thief' | 'squad'
 export type Level = 'easy' | 'medium' | 'hard'
@@ -16,6 +17,8 @@ export interface Result { winner: Role; reason: 'escaped' | 'caught' | 'midnight
 
 export interface Game {
   version: 2
+  /** Which board. Missing in games saved before there was a choice, which were all on Greater London. */
+  map?: MapId
   seed: number
   daily: string | null
   role: Role
@@ -51,11 +54,11 @@ export function random(seed: number) {
 }
 
 /** Pick `n` items that are all at least `gap` moves apart, relaxing the gap if the map is too crowded. */
-function spread<T extends { at: number }>(pool: T[], n: number, gap: number, rnd: () => number): T[] {
+function spread<T extends { at: number }>(dist: number[][], pool: T[], n: number, gap: number, rnd: () => number): T[] {
   const order = pool.map((item) => ({ item, k: rnd() })).sort((a, b) => a.k - b.k).map((o) => o.item)
   for (let g = gap; ; g--) {
     const picked: T[] = []
-    for (const item of order) if (picked.length < n && picked.every((p) => DIST[p.at][item.at] >= g)) picked.push(item)
+    for (const item of order) if (picked.length < n && picked.every((p) => dist[p.at][item.at] >= g)) picked.push(item)
     if (picked.length === n) return picked
   }
 }
@@ -69,23 +72,25 @@ const SQUAD_KIT: Record<Role, Record<Level, [number, number]>> = {
   squad: { easy: [4, 2], medium: [3, 1], hard: [2, 1] },
 }
 
-const only = (station: number) => STATIONS.map((s) => (s.id === station ? 1 : 0))
+const only = (count: number, station: number) => Array.from({ length: count }, (_, s) => (s === station ? 1 : 0))
 
-export function newGame(role: Role, level: Level, seed: number, daily: string | null = null): Game {
+export function newGame(role: Role, level: Level, seed: number, daily: string | null = null, map: MapId = 'london'): Game {
   const rnd = random(seed)
-  const treasures = spread(TREASURES, 5, 3, rnd).map((t) => ({ ...t, taken: false }))
-  const exits = spread(EXITS, 3, 4, rnd)
+  const { stations, dist, treasures: spots, exits: ways } = MAPS[map]
+  const treasures = spread(dist, spots, 5, 3, rnd).map((t) => ({ ...t, taken: false }))
+  const exits = spread(dist, ways, 3, 4, rnd)
   const special = new Set([...treasures, ...exits].map((s) => s.at))
-  const plain = STATIONS.filter((s) => !special.has(s.id)).map((s) => ({ at: s.id }))
-  const central = plain.filter((s) => STATIONS[s.at].x > 250 && STATIONS[s.at].x < 1000)
+  const plain = stations.filter((s) => !special.has(s.id)).map((s) => ({ at: s.id }))
+  // The thief starts somewhere central, away from every getaway.
+  const central = plain.filter((s) => stations[s.at].x > 250 && stations[s.at].x < 1000 && exits.every((e) => dist[e.at][s.at] >= 3))
   const start = central[Math.floor(rnd() * central.length)].at
-  const squad = spread(plain.filter((s) => DIST[s.at][start] >= 3), SQUAD_SIZE[role][level], 3, rnd).map((s) => s.at)
+  const squad = spread(dist, plain.filter((s) => dist[s.at][start] >= 3), SQUAD_SIZE[role][level], 3, rnd).map((s) => s.at)
   const [cameras, helicopter] = SQUAD_KIT[role][level]
   return {
-    version: 2, seed, daily, role, level, turn: 1, phase: 'thief', start,
+    version: 2, map, seed, daily, role, level, turn: 1, phase: 'thief', start,
     thief: { at: start, smoke: 3, dash: 2, dashing: false },
     squad, cursor: 0, cameras, helicopter, treasures, exits,
-    steps: [], belief: only(start), lastSeen: { at: start, turn: 0 }, result: null,
+    steps: [], belief: only(stations.length, start), lastSeen: { at: start, turn: 0 }, result: null,
   }
 }
 
@@ -95,12 +100,12 @@ export const exitsOpen = (g: Game) => lootCount(g) >= LOOT_NEEDED
 
 export function thiefMoves(g: Game): ThiefMove[] {
   if (g.phase !== 'thief') return []
-  return LINKS[g.thief.at].filter((l) => !g.squad.includes(l.to)).map((l) => ({ ...l }))
+  return mapOf(g).links[g.thief.at].filter((l) => !g.squad.includes(l.to)).map((l) => ({ ...l }))
 }
 
 export function squadMoves(g: Game, detective = g.cursor): number[] {
   if (g.phase !== 'squad') return []
-  return LAND[g.squad[detective]].filter((s) => !g.squad.includes(s))
+  return mapOf(g).land[g.squad[detective]].filter((s) => !g.squad.includes(s))
 }
 
 function normalise(weights: number[]) {
@@ -109,11 +114,12 @@ function normalise(weights: number[]) {
 }
 
 /** Spread the belief along every route the ticket allows, then drop places that would have given the thief away. */
-export function spreadBelief(g: Pick<Game, 'squad' | 'treasures' | 'exits'>, belief: number[], ticket: Ticket): number[] {
+export function spreadBelief(g: Pick<Game, 'map' | 'squad' | 'treasures' | 'exits'>, belief: number[], ticket: Ticket): number[] {
+  const { links } = mapOf(g)
   const next = new Array<number>(belief.length).fill(0)
   belief.forEach((w, s) => {
     if (!w) return
-    const ways = LINKS[s].filter((l) => (ticket === 'smoke' || l.ride === ticket) && !g.squad.includes(l.to))
+    const ways = links[s].filter((l) => (ticket === 'smoke' || l.ride === ticket) && !g.squad.includes(l.to))
     for (const l of ways) next[l.to] += w / ways.length
   })
   for (const t of g.treasures) if (!t.taken) next[t.at] = 0
@@ -152,7 +158,7 @@ export function moveThief(g: Game, move: ThiefMove, { smoke = false, dash = fals
   // An exit only works once the thief already holds enough loot.
   if (exitsOpen(next) && next.exits.some((e) => e.at === move.to)) return end(next, 'thief', 'escaped')
   next = seen
-    ? { ...next, belief: only(move.to), lastSeen: { at: move.to, turn: g.turn } }
+    ? { ...next, belief: only(g.belief.length, move.to), lastSeen: { at: move.to, turn: g.turn } }
     : { ...next, belief: spreadBelief(g, g.belief, ticket) }
   if (turnEnds) return { ...next, phase: 'squad', cursor: 0 }
   return thiefMoves(next).length ? next : end(next, 'squad', 'cornered')
@@ -178,11 +184,11 @@ export function moveDetective(g: Game, to: number | null): Game {
 }
 
 /** Stations one camera sweep covers: the one picked and everything one move away. */
-export const cameraArea = (station: number) => [station, ...LAND[station]]
+export const cameraArea = (g: Pick<Game, 'map'>, station: number) => [station, ...mapOf(g).land[station]]
 
 export function useCamera(g: Game, station: number): { game: Game; hit: boolean } {
   if (g.phase !== 'squad' || g.cameras < 1) return { game: g, hit: false }
-  const area = new Set(cameraArea(station))
+  const area = new Set(cameraArea(g, station))
   const hit = area.has(g.thief.at)
   const belief = normalise(g.belief.map((w, s) => (area.has(s) === hit ? w : 0)))
   return { game: { ...g, cameras: g.cameras - 1, belief }, hit }
@@ -190,7 +196,7 @@ export function useCamera(g: Game, station: number): { game: Game; hit: boolean 
 
 export function useHelicopter(g: Game): Game {
   if (g.phase !== 'squad' || g.helicopter < 1) return g
-  return { ...g, helicopter: g.helicopter - 1, belief: only(g.thief.at), lastSeen: { at: g.thief.at, turn: g.turn } }
+  return { ...g, helicopter: g.helicopter - 1, belief: only(g.belief.length, g.thief.at), lastSeen: { at: g.thief.at, turn: g.turn } }
 }
 
 export const quit = (g: Game): Game => (g.result ? g : end(g, g.role === 'thief' ? 'squad' : 'thief', 'quit'))

@@ -1,108 +1,55 @@
-// The board: an original, simplified London. Coordinates are in a 1200 x 800 space.
+// A board is built from a plain description: stations grouped by riverbank, the lines that run between
+// them, and the treasures and getaways it offers. Coordinates are in a 1200 x 800 space.
 export type Ride = 'cab' | 'bus' | 'tube' | 'ferry'
-export interface Station { id: number; name: string; x: number; y: number; south: boolean }
+export type LabelSide = 's' | 'n' | 'e' | 'w'
+export interface Station { id: number; name: string; x: number; y: number; bank: number; label: LabelSide }
 export interface Link { to: number; ride: Ride }
 export interface Edge { a: number; b: number; ride: Ride }
+export interface TreasureSpot { at: number; name: string; value: number }
+export interface ExitSpot { at: number; name: string }
+export type Point = [number, number]
 
-const north: [string, number, number][] = [
-  ['Wembley', 90, 70], ['Kilburn', 270, 100], ['Hampstead', 420, 55], ['Camden', 535, 120],
-  ["King's Cross", 655, 180], ['Highbury', 745, 90], ['Hackney', 900, 105], ['Stratford', 1090, 115],
-  ['Paddington', 300, 255], ['Baker Street', 415, 210], ['Euston', 565, 215], ['Angel', 765, 190],
-  ['Shoreditch', 862, 220], ['Bethnal Green', 958, 195], ['Mile End', 1035, 255], ['Bow', 1130, 220],
-  ['Notting Hill', 200, 310], ["Shepherd's Bush", 85, 310], ['Marble Arch', 390, 300], ['Oxford Circus', 488, 285],
-  ['Bloomsbury', 585, 285], ['Holborn', 672, 285], ['Barbican', 765, 270], ['Bank', 805, 345],
-  ["St Paul's", 725, 340], ['Liverpool Street', 872, 290], ['Whitechapel', 950, 310], ['Soho', 545, 345],
-  ['Covent Garden', 635, 345], ['Piccadilly', 470, 380], ['Hyde Park', 365, 375], ['Kensington', 250, 400],
-  ['Hammersmith', 70, 440], ["Earl's Court", 165, 455], ['Knightsbridge', 340, 450], ['Victoria', 440, 480],
-  ['Westminster', 540, 490], ['Trafalgar Square', 555, 415], ['Tower Hill', 880, 370], ['Wapping', 965, 378],
-  ['Limehouse', 1050, 335], ['Canary Wharf', 1080, 435], ['Chelsea', 315, 535], ['Fulham', 190, 550], ['Pimlico', 440, 555],
-]
-const south: [string, number, number][] = [
-  ['Waterloo', 655, 490], ['Bankside', 725, 440], ['London Bridge', 812, 450], ['Bermondsey', 895, 485],
-  ['Rotherhithe', 970, 475], ['Deptford', 1000, 570], ['Greenwich', 1110, 590], ['Elephant & Castle', 735, 545],
-  ['Vauxhall', 540, 590], ['Kennington', 640, 585], ['Stockwell', 555, 675], ['Brixton', 640, 745],
-  ['Camberwell', 740, 645], ['Peckham', 860, 630], ['New Cross', 950, 665], ['Battersea', 390, 640],
-  ['Clapham', 435, 735], ['Putney', 110, 680], ['Wandsworth', 260, 700], ['Dulwich', 800, 735], ['Lewisham', 1060, 710],
-]
-
-export const STATIONS: Station[] = [
-  ...north.map((s) => [...s, false] as const),
-  ...south.map((s) => [...s, true] as const),
-].map(([name, x, y, isSouth], id) => ({ id, name, x, y, south: isSouth }))
-
-const byName = new Map(STATIONS.map((s) => [s.name, s.id]))
-export const at = (name: string): number => {
-  const id = byName.get(name)
-  if (id === undefined) throw new Error(`No station called ${name}`)
-  return id
+export interface MapDef {
+  id: string
+  name: string
+  blurb: string
+  /** Stations on each bank of the river, as [name, x, y]. Cabs never cross the river except on a bridge. */
+  banks: [string, number, number][][]
+  /** The river's centre line, running past both edges of the map. Empty for a map without one. */
+  river: Point[]
+  bridges: [string, string][]
+  bus: string[][]
+  tube: string[][]
+  ferry: string[][]
+  /** Park outlines, as SVG paths. */
+  parks: string[]
+  treasures: [string, string, number][]
+  exits: [string, string][]
+  /** Longest cab ride, in map units. */
+  cabReach?: number
 }
 
-export const THAMES: [number, number][] = [
-  [-40, 560], [20, 520], [70, 530], [105, 590], [160, 628], [240, 618], [310, 590], [385, 592], [450, 605],
-  [495, 580], [525, 535], [592, 520], [605, 450], [655, 415], [725, 388], [805, 398], [885, 428], [965, 427],
-  [1015, 405], [1022, 470], [1050, 520], [1110, 520], [1145, 470], [1150, 410], [1185, 375], [1240, 370],
-]
-
-// Cabs: neighbours on the same bank that have no third station between them (a Gabriel graph), plus bridges.
-const BRIDGES: [string, string][] = [
-  ['Fulham', 'Putney'], ['Chelsea', 'Battersea'], ['Pimlico', 'Vauxhall'], ['Westminster', 'Waterloo'],
-  ["St Paul's", 'Bankside'], ['Bank', 'London Bridge'], ['Tower Hill', 'Bermondsey'], ['Wapping', 'Rotherhithe'],
-  ['Canary Wharf', 'Greenwich'],
-]
-const BUS_LINES = [
-  ['Wandsworth', 'Battersea', 'Victoria', 'Piccadilly', 'Oxford Circus', 'Camden', 'Hampstead'],
-  ['Hammersmith', 'Kensington', 'Hyde Park', 'Soho', 'Holborn', 'Barbican', 'Shoreditch', 'Hackney'],
-  ['Kilburn', 'Paddington', 'Knightsbridge', 'Chelsea', 'Fulham'],
-  ['Highbury', 'Angel', "St Paul's"],
-  ['Brixton', 'Kennington', 'Waterloo', 'Covent Garden', 'Bloomsbury', 'Camden'],
-  ['Lewisham', 'Deptford', 'Bermondsey', 'Elephant & Castle', 'Vauxhall'],
-  ['Greenwich', 'New Cross', 'Camberwell', 'Stockwell', 'Battersea', 'Putney'],
-  ["Shepherd's Bush", 'Paddington', 'Euston', 'Angel', 'Bethnal Green', 'Bow', 'Limehouse', 'Tower Hill'],
-  ['Dulwich', 'Peckham', 'London Bridge'],
-]
-const TUBE_LINES = [
-  ['Hammersmith', 'Notting Hill', 'Baker Street', "King's Cross", 'Liverpool Street', 'Mile End', 'Stratford'],
-  ["Shepherd's Bush", 'Marble Arch', 'Holborn', 'Bank', 'Mile End'],
-  ['Hampstead', 'Euston', 'Trafalgar Square', 'Waterloo', 'Elephant & Castle', 'Clapham'],
-  ['Highbury', "King's Cross", 'Oxford Circus', 'Victoria', 'Stockwell', 'Brixton'],
-  ['Wembley', 'Baker Street', 'Westminster', 'London Bridge', 'Canary Wharf', 'Stratford'],
-  ["Earl's Court", 'Victoria', 'Westminster', 'Tower Hill', 'Whitechapel'],
-]
-const FERRY = ['Putney', 'Chelsea', 'Westminster', 'Tower Hill', 'Greenwich']
-
-const d2 = (a: Station, b: Station) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
-
-function buildEdges(): Edge[] {
-  const edges: Edge[] = []
-  for (const a of STATIONS)
-    for (const b of STATIONS) {
-      if (a.id >= b.id || a.south !== b.south) continue
-      const d = d2(a, b)
-      if (d > 235 ** 2) continue
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } as Station
-      if (STATIONS.some((c) => c !== a && c !== b && d2(c, mid) < d / 4)) continue
-      edges.push({ a: a.id, b: b.id, ride: 'cab' })
-    }
-  for (const [a, b] of BRIDGES) edges.push({ a: at(a), b: at(b), ride: 'cab' })
-  const addLine = (line: string[], ride: Ride) => {
-    for (let i = 1; i < line.length; i++) edges.push({ a: at(line[i - 1]), b: at(line[i]), ride })
-  }
-  BUS_LINES.forEach((l) => addLine(l, 'bus'))
-  TUBE_LINES.forEach((l) => addLine(l, 'tube'))
-  addLine(FERRY, 'ferry')
-  return edges
+export interface CityMap {
+  id: string
+  name: string
+  blurb: string
+  stations: Station[]
+  edges: Edge[]
+  links: Link[][]
+  /** Where a detective can go. The river is the thief's alone. */
+  land: number[][]
+  /** Moves needed by land. */
+  dist: number[][]
+  /** Moves needed if the ferry is allowed. */
+  thiefDist: number[][]
+  river: Point[]
+  parks: string[]
+  treasures: TreasureSpot[]
+  exits: ExitSpot[]
+  at: (name: string) => number
 }
 
-export const EDGES = buildEdges()
-export const LINKS: Link[][] = STATIONS.map(() => [])
-for (const e of EDGES) {
-  LINKS[e.a].push({ to: e.b, ride: e.ride })
-  LINKS[e.b].push({ to: e.a, ride: e.ride })
-}
-
-/** Where a detective can go. The river is the thief's alone. */
-export const LAND: number[][] = LINKS.map((ls) => [...new Set(ls.filter((l) => l.ride !== 'ferry').map((l) => l.to))])
-const ANY: number[][] = LINKS.map((ls) => [...new Set(ls.map((l) => l.to))])
+const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
 
 function allDistances(adjacency: number[][]) {
   return adjacency.map((_, from) => {
@@ -118,22 +65,127 @@ function allDistances(adjacency: number[][]) {
     return dist
   })
 }
-/** Moves needed by land, and moves needed if the ferry is allowed. */
-export const DIST = allDistances(LAND)
-export const THIEF_DIST = allDistances(ANY)
 
-export interface TreasureSpot { at: number; name: string; value: number }
-export const TREASURES: TreasureSpot[] = ([
-  ['Bloomsbury', 'The Jade Mask', 3], ['Tower Hill', 'The Crown Jewels', 5], ['Kensington', 'A Dinosaur Egg', 2],
-  ['Bankside', 'The Lost Canvas', 3], ['Trafalgar Square', 'The Golden Frame', 4], ['Bank', 'The Gold Reserve', 5],
-  ['Knightsbridge', 'The Blue Diamond', 4], ['Greenwich', "The Navigator's Clock", 2], ['Westminster', 'The Great Seal', 4],
-  ['Covent Garden', 'The Opera Tiara', 3], ['Canary Wharf', 'The Bearer Bonds', 3], ['Camden', 'The Master Tape', 1],
-  ['Battersea', 'The Chrome Turbine', 1], ['Shoreditch', 'The Stolen Mural', 1], ['Baker Street', "The Detective's Pipe", 2],
-  ['Brixton', 'The Platinum Record', 1], ['Peckham', 'The Racing Trophy', 1], ['Notting Hill', 'The First Edition', 2],
-] as [string, string, number][]).map(([s, name, value]) => ({ at: at(s), name, value }))
+/** Do segments p1-p2 and p3-p4 cross? */
+export function crosses(p1: Point, p2: Point, p3: Point, p4: Point) {
+  const turn = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+  return turn(p1, p2, p3) !== turn(p1, p2, p4) && turn(p3, p4, p1) !== turn(p3, p4, p2)
+}
 
-export interface ExitSpot { at: number; name: string }
-export const EXITS: ExitSpot[] = ([
-  ['Wembley', 'Helicopter'], ['Stratford', 'Night train'], ['Hammersmith', 'Getaway car'], ['Putney', 'Speedboat'],
-  ['Dulwich', 'Light aircraft'], ['Lewisham', 'Night coach'], ['Hampstead', 'Hot-air balloon'], ['Hackney', 'Motorbike'],
-] as [string, string][]).map(([s, name]) => ({ at: at(s), name }))
+/** Label widths are guessed from the name; the board font is about 7.4 units a letter at 15px. */
+const labelBox = (s: { x: number; y: number; name: string }, side: LabelSide) => {
+  const w = s.name.length * 7.4 + 4
+  const h = 16
+  switch (side) {
+    case 's': return { x0: s.x - w / 2, x1: s.x + w / 2, y0: s.y + 11, y1: s.y + 11 + h }
+    case 'n': return { x0: s.x - w / 2, x1: s.x + w / 2, y0: s.y - 11 - h, y1: s.y - 11 }
+    case 'e': return { x0: s.x + 12, x1: s.x + 12 + w, y0: s.y - h / 2, y1: s.y + h / 2 }
+    case 'w': return { x0: s.x - 12 - w, x1: s.x - 12, y0: s.y - h / 2, y1: s.y + h / 2 }
+  }
+}
+type Box = ReturnType<typeof labelBox>
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
+const boxHitsSegment = (b: Box, p: Point, q: Point) => {
+  const inside = (r: Point) => r[0] > b.x0 && r[0] < b.x1 && r[1] > b.y0 && r[1] < b.y1
+  if (inside(p) || inside(q)) return true
+  const c: Point[] = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]
+  return c.some((r, i) => crosses(p, q, r, c[(i + 1) % 4]))
+}
+
+/** Put each name where it covers the fewest other names, stations and lines. Below the dot is preferred. */
+function placeLabels(stations: Omit<Station, 'label'>[], edges: Edge[]): LabelSide[] {
+  const sides: LabelSide[] = ['s', 'e', 'w', 'n']
+  const preference = { s: 0, e: 2.5, w: 2.5, n: 4 }
+  const dots: Box[] = stations.map((s) => ({ x0: s.x - 10, x1: s.x + 10, y0: s.y - 10, y1: s.y + 10 }))
+  const segments = edges.map((e) => [[stations[e.a].x, stations[e.a].y], [stations[e.b].x, stations[e.b].y]] as [Point, Point])
+  const cost = (i: number, side: LabelSide, placed: (LabelSide | null)[]) => {
+    const box = labelBox(stations[i], side)
+    let c = preference[side]
+    for (let j = 0; j < stations.length; j++) {
+      if (j === i) continue
+      c += overlap(box, dots[j]) * 0.5
+      const other = placed[j]
+      if (other) c += overlap(box, labelBox(stations[j], other)) * 0.6
+    }
+    for (const [p, q] of segments) if (boxHitsSegment(box, p, q)) c += 3
+    if (box.x0 < -20 || box.x1 > 1220 || box.y0 < 0 || box.y1 > 800) c += 40
+    return c
+  }
+  const placed: (LabelSide | null)[] = stations.map(() => 's')
+  // A few rounds of "move each label to its best spot given the others" settle quickly.
+  for (let round = 0; round < 4; round++)
+    for (let i = 0; i < stations.length; i++) {
+      let best = placed[i]!
+      let bestCost = Infinity
+      for (const side of sides) {
+        const c = cost(i, side, placed)
+        if (c < bestCost) { bestCost = c; best = side }
+      }
+      placed[i] = best
+    }
+  return placed as LabelSide[]
+}
+
+export function buildMap(def: MapDef): CityMap {
+  const raw = def.banks.flatMap((bank, b) => bank.map(([name, x, y]) => ({ name, x, y, bank: b }))).map((s, id) => ({ id, ...s }))
+  const byName = new Map(raw.map((s) => [s.name, s.id]))
+  if (byName.size !== raw.length) throw new Error(`${def.id}: two stations share a name`)
+  const at = (name: string): number => {
+    const id = byName.get(name)
+    if (id === undefined) throw new Error(`${def.id}: no station called ${name}`)
+    return id
+  }
+
+  // Cabs: neighbours on the same bank that have no third station between them (a Gabriel graph), plus bridges.
+  const reach = (def.cabReach ?? 235) ** 2
+  const edges: Edge[] = []
+  for (const a of raw)
+    for (const b of raw) {
+      if (a.id >= b.id || a.bank !== b.bank) continue
+      const d = d2(a, b)
+      if (d > reach) continue
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      if (raw.some((c) => c !== a && c !== b && d2(c, mid) < d / 4)) continue
+      edges.push({ a: a.id, b: b.id, ride: 'cab' })
+    }
+  for (const [a, b] of def.bridges) edges.push({ a: at(a), b: at(b), ride: 'cab' })
+  const addLine = (line: string[], ride: Ride) => {
+    for (let i = 1; i < line.length; i++) edges.push({ a: at(line[i - 1]), b: at(line[i]), ride })
+  }
+  def.bus.forEach((l) => addLine(l, 'bus'))
+  def.tube.forEach((l) => addLine(l, 'tube'))
+  def.ferry.forEach((l) => addLine(l, 'ferry'))
+
+  const links: Link[][] = raw.map(() => [])
+  for (const e of edges) {
+    links[e.a].push({ to: e.b, ride: e.ride })
+    links[e.b].push({ to: e.a, ride: e.ride })
+  }
+  const land = links.map((ls) => [...new Set(ls.filter((l) => l.ride !== 'ferry').map((l) => l.to))])
+  const any = links.map((ls) => [...new Set(ls.map((l) => l.to))])
+  const labels = placeLabels(raw, edges)
+
+  return {
+    id: def.id,
+    name: def.name,
+    blurb: def.blurb,
+    stations: raw.map((s) => ({ ...s, label: labels[s.id] })),
+    edges,
+    links,
+    land,
+    dist: allDistances(land),
+    thiefDist: allDistances(any),
+    river: def.river,
+    parks: def.parks,
+    treasures: def.treasures.map(([s, name, value]) => ({ at: at(s), name, value })),
+    exits: def.exits.map(([s, name]) => ({ at: at(s), name })),
+    at,
+  }
+}
+
+/** A rounded park outline centred on (x, y). */
+export const park = (x: number, y: number, w: number, h: number, tilt = 0) => {
+  const t = tilt * w
+  return `M${x - w / 2},${y - h / 4 + t}Q${x - w / 2},${y - h / 2} ${x},${y - h / 2 - t}Q${x + w / 2},${y - h / 2} ${x + w / 2},${y + t}` +
+    `Q${x + w / 2},${y + h / 2} ${x},${y + h / 2}Q${x - w / 2},${y + h / 2} ${x - w / 2},${y - h / 4 + t}Z`
+}
