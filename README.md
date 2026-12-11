@@ -15,6 +15,8 @@ The thief has from 9pm to midnight (18 turns) to steal three of five treasures a
 
 You can play the thief, or command the whole squad. Treasures, getaways and starting places change every game. Today's case is the same for everyone, and moves to a different map each day.
 
+New players get a **Learn to play** button: a guided two-minute heist on the Greater London map that walks through cabs, alarms, smoke, the tube, dash, the ferry, the clock and a getaway, one step at a time. **How to play** on the menu (and **Rules** in game) has every rule on one page.
+
 ## Maps
 
 - **Greater London**: the whole city, with long tube lines and nine bridges.
@@ -43,5 +45,6 @@ npm run test:e2e    # browser tests; build first, and run `npx playwright instal
 - `src/game/engine.ts`: the rules, as pure functions
 - `src/game/ai.ts`: both computer players. The detectives only use public information, and a test checks that.
 - `src/Board.tsx`, `src/App.tsx`: the map and everything around it
+- `src/tutorial.ts`: the guided first heist, as data. A test replays it through the engine, so a rules or map change that breaks it fails the build.
 
 Cloudflare Pages runs `npm run build` and publishes `dist` on each push to `main`.

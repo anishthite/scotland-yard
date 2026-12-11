@@ -90,3 +90,33 @@ test('the log and turn order say what is going on', async ({ page }) => {
   await page.getByRole('button', { name: 'Map key' }).click()
   await expect(page.locator('.key-card dl')).toContainText('Getaway')
 })
+
+test('tutorial: a newcomer can play the guided heist to the end', async ({ page }) => {
+  const coach = page.locator('.coach')
+  const next = () => coach.getByRole('button', { name: 'Next' }).click()
+  const go = async (station: string) => {
+    await expect(coach).not.toHaveClass(/waiting/)
+    await page.locator(`[data-station="${station}"]`).click()
+  }
+  await page.getByRole('button', { name: /Learn to play/ }).click()
+  await next()
+  await next()
+  await go('Covent Garden')
+  await expect(coach).toContainText('The alarm went off')
+  await next()
+  await expect(page.locator('[data-station]')).toHaveCount(0) // nothing to tap until Smoke is on
+  await page.getByRole('button', { name: /^Smoke/ }).click()
+  await go('Holborn')
+  await go('Bank')
+  await page.getByRole('button', { name: /^Dash/ }).click()
+  await go('Tower Hill')
+  await go('Greenwich')
+  await expect(coach).toContainText('Watch the clock')
+  await next()
+  await go('Canary Wharf')
+  await go('Stratford')
+  await expect(page.getByRole('heading', { name: 'You got away with £13m' })).toBeVisible()
+  await page.locator('.ending').getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('button', { name: 'How to play' }).click()
+  await expect(page.getByRole('dialog')).toContainText('What the police know')
+})
