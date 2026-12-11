@@ -15,16 +15,20 @@ The thief has from 9pm to midnight (18 turns) to steal three of five treasures a
 
 You can play the thief, or command the whole squad. Treasures, getaways and starting places change every game. Today's case is the same for everyone, and moves to a different map each day.
 
-New players get a **Learn to play** button: a guided two-minute heist on the Greater London map that walks through cabs, alarms, smoke, the tube, dash, the ferry, the clock and a getaway, one step at a time. **How to play** on the menu (and **Rules** in game) has every rule on one page.
+New players get a **Learn to play** button: a guided two-minute heist on the London map that walks through cabs, alarms, smoke, the tube, dash, the ferry, the clock and a getaway, one step at a time. **How to play** on the menu (and **Rules** in game) has every rule on one page.
 
 ## Maps
 
-- **Greater London**: the whole city, with long tube lines and nine bridges.
-- **West End**: short rides and a crowded centre, with five tube lines meeting at Green Park.
-- **Docklands**: the river loops three times and there are only four crossings, so the thief's ferry matters most here.
-- **Richmond & the West**: a winding river, big parks and few fast lines.
+Six cities, each with its own name for the fast line:
 
-To add a map, write a `MapDef` in `src/game/maps/` and list it in `src/game/maps/index.ts`. The tests check every map for you: it must be connected, cabs may cross the river only on a bridge, no station may sit on the water, and both sides must stay winnable at every level.
+- **London**: the whole city, with long Tube lines and nine bridges over the Thames.
+- **New York**: Manhattan is an island between New Jersey and Brooklyn, Queens and the Bronx. Every way off it is a bridge, a tunnel or the Subway.
+- **San Francisco**: the city, Marin over the Golden Gate and the East Bay across the water. Two bridges and BART cross the bay.
+- **Paris**: close stations, dense Métro lines and the Seine between the Right and Left Banks.
+- **Tokyo**: the Metro everywhere, and a water bus down the Sumida to the bay.
+- **Berlin**: wide and spread out, with long U-Bahn lines either side of the Spree.
+
+To add a map, write a `MapDef` in `src/game/maps/` and list it in `src/game/maps/index.ts`. The tests check every map for you: it must be connected, cabs may cross water only on a bridge, no station may sit on the water, and both sides must stay winnable at every level.
 
 ## Run it
 

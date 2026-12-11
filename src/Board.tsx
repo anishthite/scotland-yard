@@ -15,11 +15,15 @@ function curve(pts: [number, number][]) {
   }
   return d
 }
-/** A ferry follows the river between its two piers. */
+/** A ferry follows the water between its two piers, keeping to whichever river passes closest to both. */
 function ferryPath(m: CityMap, a: Station, b: Station) {
-  const nearest = (s: Station) => m.river.reduce((best, p, i) => (Math.hypot(p[0] - s.x, p[1] - s.y) < Math.hypot(m.river[best][0] - s.x, m.river[best][1] - s.y) ? i : best), 0)
-  const [i, j] = [nearest(a), nearest(b)]
-  const along = i <= j ? m.river.slice(i, j + 1) : m.river.slice(j, i + 1).reverse()
+  const gap = (p: [number, number], s: Station) => Math.hypot(p[0] - s.x, p[1] - s.y)
+  const nearest = (w: [number, number][], s: Station) => w.reduce((best, p, i) => (gap(p, s) < gap(w[best], s) ? i : best), 0)
+  const fit = (w: [number, number][]) => gap(w[nearest(w, a)], a) + gap(w[nearest(w, b)], b)
+  const river = m.water.reduce((best, w) => (fit(w) < fit(best) ? w : best), m.water[0])
+  if (!river) return `M${a.x},${a.y}L${b.x},${b.y}`
+  const [i, j] = [nearest(river, a), nearest(river, b)]
+  const along = i <= j ? river.slice(i, j + 1) : river.slice(j, i + 1).reverse()
   return curve([[a.x, a.y], ...along, [b.x, b.y]])
 }
 
@@ -42,7 +46,7 @@ const ORDER = { cab: 0, ferry: 1, bus: 2, tube: 3 }
 const drawn = new Map<string, ReturnType<typeof draw>>()
 function draw(m: CityMap) {
   return {
-    river: m.river.length ? curve(m.river) : null,
+    water: m.water.map(curve),
     routes: [...m.edges].sort((p, q) => ORDER[p.ride] - ORDER[q.ride]).map((e) => ({ ...e, d: edgePath(m, e) })),
     hubs: new Set(m.stations.filter((s) => m.links[s.id].some((l) => l.ride === 'tube')).map((s) => s.id)),
     stops: new Set(m.stations.filter((s) => m.links[s.id].some((l) => l.ride === 'bus')).map((s) => s.id)),
@@ -56,11 +60,11 @@ const drawing = (m: CityMap) => {
 /** The streets never change, so they are drawn once. */
 function Streets({ map }: { map: CityMap }) {
   return useMemo(() => {
-    const { river, routes } = drawing(map)
+    const { water, routes } = drawing(map)
     return (
       <g aria-hidden="true">
         <g className="park">{map.parks.map((d, i) => <path key={i} d={d} />)}</g>
-        {river && <path className="river" d={river} />}
+        {water.map((d, i) => <path key={i} className="river" d={d} />)}
         {routes.map((r, i) => <path key={i} className={`route ${r.ride}`} d={r.d} />)}
       </g>
     )
@@ -80,7 +84,7 @@ function Label({ station, gap, marked }: { station: Station; gap: number; marked
 }
 
 /** The map key: lines on the left, and on request what every mark on the map means. */
-function Key({ open, onToggle, thief }: { open: boolean; onToggle: () => void; thief: boolean }) {
+function Key({ open, onToggle, thief, metro }: { open: boolean; onToggle: () => void; thief: boolean; metro: string }) {
   return (
     <div className={`key-card${open ? ' open' : ''}`}>
       {open && (
@@ -94,7 +98,7 @@ function Key({ open, onToggle, thief }: { open: boolean; onToggle: () => void; t
             : <><dt><svg viewBox="-24 -24 48 48"><circle className="seen" r={16} /></svg></dt><dd>Where the thief was last seen.</dd></>}
         </dl>
       )}
-      <ul className="legend" aria-label="Lines"><li className="cab">Cab: next stop</li><li className="bus">Bus: further</li><li className="tube">Tube: furthest</li><li className="ferry">Ferry: thief only</li></ul>
+      <ul className="legend" aria-label="Lines"><li className="cab">Cab: next stop</li><li className="bus">Bus: further</li><li className="tube">{metro}: furthest</li><li className="ferry">Ferry: thief only</li></ul>
       <button onClick={onToggle} aria-expanded={open}>{open ? 'Hide key' : 'Map key'}</button>
     </div>
   )
@@ -120,7 +124,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
   const pos = (station: number) => ({ transform: `translate(${STATIONS[station].x}px, ${STATIONS[station].y}px)` })
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 1000, h: 700 })
-  const [view, setView] = useState<View | null>(null) // null means "show all of London"
+  const [view, setView] = useState<View | null>(null) // null means "show the whole map"
   const [keyOpen, setKeyOpen] = useState(false)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const dragged = useRef(false)
@@ -313,7 +317,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
         )}
       </svg>
       {!still && !game.result && (
-        <Key open={keyOpen} onToggle={() => setKeyOpen(!keyOpen)} thief={isThief} />
+        <Key open={keyOpen} onToggle={() => setKeyOpen(!keyOpen)} thief={isThief} metro={map.metro} />
       )}
       {!still && view && <button className="fit" onClick={() => setView(null)}>Whole map</button>}
       {!still && !view && small && origin !== null && <button className="fit" onClick={follow}>Zoom in</button>}

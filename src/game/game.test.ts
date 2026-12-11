@@ -27,7 +27,7 @@ describe.each(MAP_IDS)('the %s map', (id) => {
   })
   it('only lets cabs cross the river on a bridge, and keeps stations off the water', () => {
     const banks = new Set(m.stations.map((s) => s.bank))
-    const water = m.river.slice(1).map((p, i) => [m.river[i], p] as [Point, Point])
+    const water = m.water.flatMap((w) => w.slice(1).map((p, i) => [w[i], p] as [Point, Point]))
     for (const e of m.edges.filter((e) => e.ride === 'cab')) {
       const [a, b] = [m.stations[e.a], m.stations[e.b]]
       const wet = water.some(([p, q]) => crosses([a.x, a.y], [b.x, b.y], p, q))

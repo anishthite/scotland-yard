@@ -3,7 +3,7 @@ import type { MapDef } from '../map'
 // The original board: all of London, from Wembley to Lewisham.
 export const london: MapDef = {
   id: 'london',
-  name: 'Greater London',
+  name: 'London',
   blurb: 'The whole city. Long tube lines, nine bridges and a ferry that only the thief can take.',
   banks: [
     [
@@ -27,13 +27,13 @@ export const london: MapDef = {
       ['Clapham', 435, 735], ['Putney', 110, 680], ['Wandsworth', 260, 700], ['Dulwich', 800, 735], ['Lewisham', 1060, 710],
     ],
   ],
-  river: [
+  water: [[
     [-900, 600], [-500, 590], [-260, 600], [-120, 590],
     [-40, 560], [20, 520], [70, 530], [105, 590], [160, 628], [240, 618], [310, 590], [385, 592], [450, 605],
     [495, 580], [525, 535], [592, 520], [605, 450], [655, 415], [725, 388], [805, 398], [885, 428], [965, 427],
     [1015, 405], [1022, 470], [1050, 520], [1110, 520], [1145, 470], [1150, 410], [1185, 375], [1240, 370],
     [1340, 385], [1500, 360], [1800, 370], [2100, 350],
-  ],
+  ]],
   bridges: [
     ['Fulham', 'Putney'], ['Chelsea', 'Battersea'], ['Pimlico', 'Vauxhall'], ['Westminster', 'Waterloo'],
     ["St Paul's", 'Bankside'], ['Bank', 'London Bridge'], ['Tower Hill', 'Bermondsey'], ['Wapping', 'Rotherhithe'],

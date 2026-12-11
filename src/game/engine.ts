@@ -22,7 +22,7 @@ export interface Result { winner: Role; reason: 'escaped' | 'caught' | 'midnight
 
 export interface Game {
   version: 2
-  /** Which board. Missing in games saved before there was a choice, which were all on Greater London. */
+  /** Which board. Missing in games saved before there was a choice, which were all in London. */
   map?: MapId
   seed: number
   daily: string | null
