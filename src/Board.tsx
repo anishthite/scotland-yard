@@ -79,6 +79,27 @@ function Label({ station, gap, marked }: { station: Station; gap: number; marked
   )
 }
 
+/** The map key: lines on the left, and on request what every mark on the map means. */
+function Key({ open, onToggle, thief }: { open: boolean; onToggle: () => void; thief: boolean }) {
+  return (
+    <div className={`key-card${open ? ' open' : ''}`}>
+      {open && (
+        <dl>
+          <dt><svg viewBox="-24 -24 48 48"><path className="gem" d="M0 10L-16-8L-10-18H10L16-8Z" /></svg></dt><dd>Treasure and its value. Stealing it sets off an alarm.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><rect className="pill" x={-22} y={-10} width={44} height={20} rx={10} /></svg></dt><dd>Getaway. Grey and locked until the thief has 3 treasures, then green.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><path className="shield" d="M0 17C-11 12-14 4-14-11Q-6-11 0-16Q6-11 14-11C14 4 11 12 0 17Z" /></svg></dt><dd>Detective. Lands on the thief to make an arrest. Can't take the ferry.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><circle className="glow" r={18} /></svg></dt><dd>{thief ? 'Where the police think you could be.' : 'Where the thief could be. Brighter is likelier.'}</dd>
+          {thief
+            ? <><dt><svg viewBox="-24 -24 48 48"><circle className="danger" r={16} /></svg></dt><dd>Danger: a detective could reach this station next turn.</dd></>
+            : <><dt><svg viewBox="-24 -24 48 48"><circle className="seen" r={16} /></svg></dt><dd>Where the thief was last seen.</dd></>}
+        </dl>
+      )}
+      <ul className="legend" aria-label="Lines"><li className="cab">Cab: next stop</li><li className="bus">Bus: further</li><li className="tube">Tube: furthest</li><li className="ferry">Ferry: thief only</li></ul>
+      <button onClick={onToggle} aria-expanded={open}>{open ? 'Hide key' : 'Map key'}</button>
+    </div>
+  )
+}
+
 export interface BoardProps {
   game: Game
   legal: number[]
@@ -100,6 +121,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 1000, h: 700 })
   const [view, setView] = useState<View | null>(null) // null means "show all of London"
+  const [keyOpen, setKeyOpen] = useState(false)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const dragged = useRef(false)
 
@@ -244,24 +266,32 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
           )
         })}
 
-        {game.exits.map((e) => (
-          <g key={e.at} className={`exit${open ? ' open' : ''}`} style={pos(e.at)} aria-label={`Getaway at ${STATIONS[e.at].name}: ${e.name}`}>
-            <g transform={`translate(${STATIONS[e.at].x < 130 ? 30 : STATIONS[e.at].x > 1070 ? -20 : 0} ${STATIONS[e.at].y < 60 ? 50 : -28})`}>
-              <rect x={-e.name.length * 4.3 - 12} y={-13} width={e.name.length * 8.6 + 24} height={25} rx={4} />
-              <text y={5}>{e.name}</text>
+        {game.exits.map((e) => {
+          const st = STATIONS[e.at]
+          const w = e.name.length * 8.2 + 40
+          const dx = st.x - w / 2 < -20 ? w / 2 - st.x - 20 : st.x + w / 2 > 1220 ? 1220 - w / 2 - st.x : 0
+          return (
+            <g key={e.at} className={`exit${open ? ' open' : ''}`} style={pos(e.at)} aria-label={`Getaway at ${st.name}: ${e.name}, ${open ? 'open' : 'opens after 3 thefts'}`}>
+              <g transform={`translate(${dx} ${st.y < 60 ? 50 : -30})`}>
+                <rect x={-w / 2} y={-14} width={w} height={27} rx={13.5} />
+                {open
+                  ? <path className="icon" transform={`translate(${-w / 2 + 16} 0)`} d="M-6 0H6M1-5L6 0L1 5" />
+                  : <g className="icon" transform={`translate(${-w / 2 + 16} 0)`}><rect x={-5} y={-1} width={10} height={7} rx={1} /><path d="M-3-1V-4A3 3 0 0 1 3-4V-1" /></g>}
+                <text x={10} y={5}>{e.name}</text>
+              </g>
             </g>
-          </g>
-        ))}
+          )
+        })}
 
         {game.treasures.map((t) => (
           <g key={t.at} className={`treasure${t.taken ? ' taken' : ''}`} style={pos(t.at)} aria-label={`${t.name}, £${t.value} million, ${STATIONS[t.at].name}${t.taken ? ', stolen' : ''}`}>
-            <path d="M0-12L-17-31L-10-42H10L17-31Z" />
-            <text y={-25}>{t.taken ? '✕' : `£${t.value}m`}</text>
+            <path d="M0-12L-20-34L-12-47H12L20-34Z" />
+            <text y={-28}>{t.taken ? '✕' : `£${t.value}m`}</text>
           </g>
         ))}
 
-        {!isThief && !trail && !game.result && (
-          <g className="ghost" style={pos(game.lastSeen.at)}><circle r={19} /><text y={-25}>Last seen</text></g>
+        {!isThief && !trail && !game.result && thiefAt !== game.lastSeen.at && (
+          <g className="ghost" style={pos(game.lastSeen.at)}><circle r={19} /><text x={22} y={-16}>last seen</text></g>
         )}
 
         {game.squad.map((s, i) => (
@@ -283,7 +313,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
         )}
       </svg>
       {!still && !game.result && (
-        <ul className="legend" aria-label="Map key"><li className="cab">Cab</li><li className="bus">Bus</li><li className="tube">Tube</li><li className="ferry">Ferry, thief only</li></ul>
+        <Key open={keyOpen} onToggle={() => setKeyOpen(!keyOpen)} thief={isThief} />
       )}
       {!still && view && <button className="fit" onClick={() => setView(null)}>Whole map</button>}
       {!still && !view && small && origin !== null && <button className="fit" onClick={follow}>Zoom in</button>}

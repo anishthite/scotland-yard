@@ -13,6 +13,11 @@ export const isHour = (turn: number) => turn % 6 === 0
 export interface Treasure extends TreasureSpot { taken: boolean }
 /** One thief step. `seen` is why the squad learned the position, if it did. */
 export interface Step { turn: number; ticket: Ticket; to: number; seen: 'alarm' | 'hour' | null }
+/** What the squad did, for the record. The thief's side of the story is in `steps`. */
+export type SquadEvent =
+  | { turn: number; kind: 'detective'; who: number; to: number | null }
+  | { turn: number; kind: 'camera'; at: number; hit: boolean }
+  | { turn: number; kind: 'helicopter'; at: number }
 export interface Result { winner: Role; reason: 'escaped' | 'caught' | 'midnight' | 'cornered' | 'quit'; haul: number; by?: number }
 
 export interface Game {
@@ -34,6 +39,8 @@ export interface Game {
   treasures: Treasure[]
   exits: ExitSpot[]
   steps: Step[]
+  /** Missing in games saved before the log was kept. */
+  log?: SquadEvent[]
   /** Public knowledge: how likely each station is to hide the thief. Never built from the thief's real position. */
   belief: number[]
   lastSeen: { at: number; turn: number }
@@ -90,7 +97,7 @@ export function newGame(role: Role, level: Level, seed: number, daily: string | 
     version: 2, map, seed, daily, role, level, turn: 1, phase: 'thief', start,
     thief: { at: start, smoke: 3, dash: 2, dashing: false },
     squad, cursor: 0, cameras, helicopter, treasures, exits,
-    steps: [], belief: only(stations.length, start), lastSeen: { at: start, turn: 0 }, result: null,
+    steps: [], log: [], belief: only(stations.length, start), lastSeen: { at: start, turn: 0 }, result: null,
   }
 }
 
@@ -171,14 +178,15 @@ export function afterSquad(g: Game): Game {
 }
 
 const advance = (g: Game): Game => (g.cursor + 1 < g.squad.length ? { ...g, cursor: g.cursor + 1 } : afterSquad(g))
+const note = (g: Game, e: SquadEvent): Game => ({ ...g, log: [...(g.log ?? []), e] })
 
 /** Move the current detective. Pass null only when they are boxed in. */
 export function moveDetective(g: Game, to: number | null): Game {
   if (g.phase !== 'squad') return g
   const legal = squadMoves(g)
-  if (to === null) return legal.length ? g : advance(g)
+  if (to === null) return legal.length ? g : advance(note(g, { turn: g.turn, kind: 'detective', who: g.cursor, to: null }))
   if (!legal.includes(to)) return g
-  const moved = { ...g, squad: g.squad.map((s, i) => (i === g.cursor ? to : s)) }
+  const moved = note({ ...g, squad: g.squad.map((s, i) => (i === g.cursor ? to : s)) }, { turn: g.turn, kind: 'detective', who: g.cursor, to })
   if (to === g.thief.at) return end(moved, 'squad', 'caught', g.cursor)
   return advance({ ...moved, belief: normalise(g.belief.map((w, s) => (s === to ? 0 : w))) })
 }
@@ -191,12 +199,13 @@ export function useCamera(g: Game, station: number): { game: Game; hit: boolean 
   const area = new Set(cameraArea(g, station))
   const hit = area.has(g.thief.at)
   const belief = normalise(g.belief.map((w, s) => (area.has(s) === hit ? w : 0)))
-  return { game: { ...g, cameras: g.cameras - 1, belief }, hit }
+  return { game: note({ ...g, cameras: g.cameras - 1, belief }, { turn: g.turn, kind: 'camera', at: station, hit }), hit }
 }
 
 export function useHelicopter(g: Game): Game {
   if (g.phase !== 'squad' || g.helicopter < 1) return g
-  return { ...g, helicopter: g.helicopter - 1, belief: only(g.belief.length, g.thief.at), lastSeen: { at: g.thief.at, turn: g.turn } }
+  const found = { ...g, helicopter: g.helicopter - 1, belief: only(g.belief.length, g.thief.at), lastSeen: { at: g.thief.at, turn: g.turn } }
+  return note(found, { turn: g.turn, kind: 'helicopter', at: g.thief.at })
 }
 
 export const quit = (g: Game): Game => (g.result ? g : end(g, g.role === 'thief' ? 'squad' : 'thief', 'quit'))

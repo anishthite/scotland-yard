@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Board } from './Board'
 import { chooseDetective, chooseGadget, chooseThief } from './game/ai'
 import {
@@ -76,8 +76,61 @@ function Clock({ game }: { game: Game }) {
           return <li key={i} className={`${i < done ? 'past' : i === done ? 'now' : ''}${isHour(i + 1) ? ' hour' : ''}${step.some((s) => s.seen === 'alarm') ? ' alarm' : ''}`} />
         })}
       </ol>
-      <p>{isHour(game.turn) ? 'City cameras spot the thief this turn' : `Cameras spot the thief in ${6 - (game.turn % 6)} turn${6 - (game.turn % 6) === 1 ? '' : 's'}`}</p>
+      <div className="hours" aria-hidden="true"><span>10pm</span><span>11pm</span><span>12am</span></div>
+      <p>{isHour(game.turn) ? 'City cameras spot the thief at the end of this turn.' : `City cameras spot the thief in ${6 - (game.turn % 6)} turn${6 - (game.turn % 6) === 1 ? '' : 's'}, on the hour.`}</p>
     </div>
+  )
+}
+
+/** The night so far, newest first: what the thief did (as far as you are allowed to know) and what the squad did. */
+function Log({ game }: { game: Game }) {
+  const place = (s: number) => mapOf(game).stations[s].name
+  const you = game.role
+  const reveal = you === 'thief' || game.result !== null
+  const turns = new Map<number, { key: string; who: 'thief' | 'squad'; text: ReactNode }[]>()
+  const add = (turn: number, entry: { key: string; who: 'thief' | 'squad'; text: ReactNode }) => turns.set(turn, [...(turns.get(turn) ?? []), entry])
+  game.steps.forEach((s, i) => {
+    const loot = s.seen === 'alarm' && game.treasures.find((t) => t.at === s.to)
+    const dashed = game.steps.filter((o) => o.turn === s.turn).length > 1
+    const ride = <i className={`ride ${s.ticket}`}>{RIDE[s.ticket]}</i>
+    const who = you === 'thief' ? 'You' : 'Thief'
+    const where = reveal || s.seen ? <> to <b>{place(s.to)}</b></> : null
+    add(s.turn, {
+      key: `t${i}`, who: 'thief',
+      text: <>{ride} {who} moved{where}{dashed ? ' (dash)' : ''}.{loot ? <em className="alarm"> Alarm: {loot.name} stolen!</em> : s.seen === 'hour' ? <em> Spotted by city cameras.</em> : null}</>,
+    })
+  })
+  ;(game.log ?? []).forEach((e, i) => {
+    const text = e.kind === 'detective'
+      ? e.to === null ? <>Detective {e.who + 1} was boxed in.</> : <>Detective {e.who + 1} moved to <b>{place(e.to)}</b>.</>
+      : e.kind === 'camera'
+        ? <>Cameras checked around <b>{place(e.at)}</b>: {e.hit ? <em className="alarm">thief nearby!</em> : 'nothing.'}</>
+        : <>Helicopter found the thief at <b>{place(e.at)}</b>.</>
+    add(e.turn, { key: `s${i}`, who: 'squad', text })
+  })
+  if (!turns.size) return <p>The night begins. {you === 'thief' ? 'Make your first move.' : `The thief was last seen at ${place(game.start)}.`}</p>
+  return (
+    <ol className="log">
+      {[...turns].sort((a, b) => b[0] - a[0]).map(([turn, entries]) => (
+        <li key={turn}>
+          <time>{clock(turn - 1)}</time>
+          <ul>{entries.map((e) => <li key={e.key} className={e.who}>{e.text}</li>)}</ul>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Who moves this turn, and who is moving now. */
+function TurnOrder({ game }: { game: Game }) {
+  const thiefNow = game.phase === 'thief'
+  return (
+    <ol className="order" aria-label="Turn order">
+      <li className={`thief${thiefNow ? ' now' : ' done'}`}>{game.role === 'thief' ? 'You' : 'Thief'}{game.thief.dashing ? ' (2nd)' : ''}</li>
+      {game.squad.map((_, i) => (
+        <li key={i} className={`cop${!thiefNow && game.cursor === i ? ' now' : !thiefNow && game.cursor > i ? ' done' : ''}`}>Det {i + 1}</li>
+      ))}
+    </ol>
   )
 }
 
@@ -231,14 +284,18 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
   const beginner = game.steps.length < 4 && !(loadRecords().lines[`${you}-${game.level}`]?.played)
   let prompt: string
   if (game.result) prompt = ''
-  else if (!myTurn) prompt = you === 'thief' ? 'The squad is moving' : 'The thief is on the move'
+  else if (!myTurn) prompt = you === 'thief' ? `Detective ${game.cursor + 1} is moving` : 'The thief is on the move'
   else if (aiming) prompt = 'Pick a station. Cameras check it and everywhere one move away.'
   else if (you === 'squad') prompt = `Move detective ${game.cursor + 1}`
-  else if (game.thief.dashing) prompt = 'Now take your second move'
-  else if (open) prompt = 'Reach a getaway, or risk one more treasure'
-  else prompt = `Your move. Steal ${LOOT_NEEDED - loot} more`
+  else if (game.thief.dashing) prompt = 'Dash: take your second move'
+  else if (open) prompt = 'Getaways are open. Reach one, or risk another treasure'
+  else prompt = `Your move. Steal ${LOOT_NEEDED - loot} more treasure${LOOT_NEEDED - loot === 1 ? '' : 's'}`
+  const spots = game.belief.filter((w) => w > 0).length
+  const status = game.result ? '' : you === 'squad'
+    ? (game.lastSeen.turn === game.turn && game.phase === 'squad') || game.steps.at(-1)?.seen ? `You know where the thief is: ${place(game.lastSeen.at)}.` : `The thief could be at any of ${spots} glowing station${spots === 1 ? '' : 's'}.`
+    : prefs.belief ? `The police think you could be at ${spots} place${spots === 1 ? '' : 's'}.` : ''
   const tip = !beginner || !myTurn ? '' : you === 'thief'
-    ? ['Tap a ringed station to travel there. Treasures are marked in yellow.', 'The orange glow is where the police think you are.', 'A dashed ring means a detective can reach that station next.', "Use Smoke to hide how you travelled."][game.steps.length] ?? ''
+    ? ['Tap a ringed station to travel there. Yellow gems are treasures.', 'The orange glow is where the police think you could be. The more spread out, the better.', 'A red dashed ring means a detective could reach that station next turn.', 'Smoke hides how you travelled, so the glow spreads further.'][game.steps.length] ?? ''
     : ['The orange glow shows where the thief could be.', 'Land on the thief to make the arrest. Surround the glow.', 'Short of clues? Check the cameras.', ''][game.steps.length - 1] ?? ''
 
   const thiefVisible = replay !== null ? route[replay] : you === 'thief' || game.result ? game.thief.at : game.steps.at(-1)?.seen || (game.lastSeen.turn === game.turn && game.phase === 'squad') ? game.lastSeen.at : null
@@ -255,7 +312,10 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
         />
         {!game.result && (
           <div className={`prompt ${myTurn ? you : 'waiting'}`} role="status">
-            <b>{prompt}</b>{(news || tip) && <span>{news || tip}</span>}{news && tip && <span>{tip}</span>}
+            <b>{prompt}</b>
+            <TurnOrder game={game} />
+            {news && <span className="news">{news}</span>}
+            {(tip || status) && <span>{tip || status}</span>}
           </div>
         )}
         {choices.length > 1 && (
@@ -310,10 +370,8 @@ function Play({ initial, prefs, onPrefs, onHome, onStart }: {
             : open ? `Getaways open: ${game.exits.map((e) => place(e.at)).join(', ')}` : `Getaways open after ${LOOT_NEEDED} thefts`}</p>
         </section>
         <section className="tickets">
-          <h2>The trail</h2>
-          {game.steps.length === 0 ? <p>The thief starts at {place(game.start)}.</p> : (
-            <ol>{game.steps.map((s, i) => <li key={i} className={`ride ${s.ticket}`}>{s.seen || game.result ? place(s.to) : RIDE[s.ticket]}</li>).reverse()}</ol>
-          )}
+          <h2>What happened</h2>
+          <Log game={game} />
         </section>
         <div className="tools">
           {you === 'thief' && <button className="plain" aria-pressed={prefs.belief} onClick={() => onPrefs({ ...prefs, belief: !prefs.belief })}>{prefs.belief ? 'Hide' : 'Show'} police guess</button>}
