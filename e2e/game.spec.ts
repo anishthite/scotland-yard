@@ -56,6 +56,14 @@ test('giving up shows the ending and the route', async ({ page }) => {
   await expect(page.locator('.prompt')).toContainText('Your move')
 })
 
+test('the ending buttons work when the thief wins', async ({ page }) => {
+  await page.getByRole('button', { name: /Run the squad/ }).click()
+  await page.getByRole('button', { name: 'Give up' }).click()
+  await page.getByRole('button', { name: 'Really give up?' }).click()
+  await page.locator('.ending.thief').getByRole('button', { name: 'Play again' }).click()
+  await expect(page.locator('.prompt')).toContainText(/Move detective 1|The thief is on the move/)
+})
+
 test('phone: nothing scrolls and stations can be tapped', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await page.getByRole('button', { name: /Play the thief/ }).click()
