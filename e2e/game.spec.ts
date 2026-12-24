@@ -82,12 +82,12 @@ test('every map can be picked and played', async ({ page }) => {
   }
 })
 
-test('pointing at a station lights up the lines leaving it', async ({ page }) => {
+test('only stations you can move to light up their lines when pointed at', async ({ page }) => {
   await page.getByRole('button', { name: /Play the thief/ }).click()
   await expect(page.locator('.route.peek')).toHaveCount(0)
   await page.locator('[data-station] .halo').first().hover()
   await expect(page.locator('.route.peek').first()).toBeVisible()
-  await page.locator('.clock').hover()
+  await page.locator('.station:not(.can) .dot').last().hover({ force: true })
   await expect(page.locator('.route.peek')).toHaveCount(0)
 })
 
