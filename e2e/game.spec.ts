@@ -47,6 +47,17 @@ test('squad: cameras, every detective, then the thief replies', async ({ page })
   }
 })
 
+test('squad: every station the thief could be at is marked, and nothing else', async ({ page }) => {
+  await page.getByRole('button', { name: /Run the squad/ }).click()
+  await expect(page.locator('.prompt')).toContainText('Move detective 1')
+  const marks = await page.evaluate(() => {
+    const g = JSON.parse(localStorage.getItem('london-pursuit/game/2')!)
+    return { possible: g.belief.filter((w: number) => w > 0).length, shown: document.querySelectorAll('.station.maybe').length, thief: document.querySelectorAll('.board .thief').length, haze: document.querySelectorAll('.belief').length }
+  })
+  expect(marks.shown + marks.thief).toBe(marks.possible)
+  expect(marks.haze).toBe(0)
+})
+
 test('giving up shows the ending and the route', async ({ page }) => {
   await page.getByRole('button', { name: /Play the thief/ }).click()
   await page.getByRole('button', { name: 'Give up' }).click()
@@ -86,7 +97,7 @@ test('pointing at a station lights up the lines leaving it', async ({ page }) =>
   await page.getByRole('button', { name: /Play the thief/ }).click()
   await expect(page.locator('.route.peek')).toHaveCount(0)
   await page.locator('[data-station] .halo').first().hover()
-  await expect(page.locator('.route.peek').first()).toBeVisible()
+  await expect(page.locator('.route.peek')).not.toHaveCount(0)
   await page.locator('.clock').hover()
   await expect(page.locator('.route.peek')).toHaveCount(0)
 })

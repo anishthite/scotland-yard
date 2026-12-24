@@ -48,7 +48,7 @@ function Rules({ onClose }: { onClose: () => void }) {
         </ul>
         <p>Nobody can move onto a station a detective is standing on.</p>
         <h3>What the police know</h3>
-        <p>Every thief move tells the police the ride but not the station. They learn the station when a theft sets off an alarm, and when city cameras spot the thief on the hour (10pm, 11pm, midnight). The orange glow on the map shows everywhere the thief could be.</p>
+        <p>Every thief move tells the police the ride but not the station. They learn the station when a theft sets off an alarm, and when city cameras spot the thief on the hour (10pm, 11pm, midnight). Orange on the map shows everywhere the thief could be.</p>
         <h3>Gadgets</h3>
         <p><b>Smoke</b> (thief) hides how you travelled. <b>Dash</b> (thief) gives two moves in one turn.</p>
         <p><b>Cameras</b> (squad) check one station and everywhere one move from it. <b>Helicopter</b> (squad) finds the thief outright.</p>
@@ -348,11 +348,11 @@ function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
   else prompt = `Your move. Steal ${LOOT_NEEDED - loot} more treasure${LOOT_NEEDED - loot === 1 ? '' : 's'}`
   const spots = game.belief.filter((w) => w > 0).length
   const status = game.result ? '' : you === 'squad'
-    ? (game.lastSeen.turn === game.turn && game.phase === 'squad') || game.steps.at(-1)?.seen ? `You know where the thief is: ${place(game.lastSeen.at)}.` : `The thief could be at any of ${spots} glowing station${spots === 1 ? '' : 's'}.`
+    ? (game.lastSeen.turn === game.turn && game.phase === 'squad') || game.steps.at(-1)?.seen ? `You know where the thief is: ${place(game.lastSeen.at)}.` : `The thief could be at any of ${spots} orange station${spots === 1 ? '' : 's'}.`
     : prefs.belief ? `The police think you could be at ${spots} place${spots === 1 ? '' : 's'}.` : ''
   const tip = !beginner || !myTurn ? '' : you === 'thief'
     ? ['Tap a white station to travel there. Yellow gems are treasures.', 'The orange glow is where the police think you could be. The more spread out, the better.', 'A small police badge on a station means a detective could reach it next turn.', 'Smoke hides how you travelled, so the glow spreads further.'][game.steps.length] ?? ''
-    : ['The orange glow shows where the thief could be.', 'Land on the thief to make the arrest. Surround the glow.', 'Short of clues? Check the cameras.', ''][game.steps.length - 1] ?? ''
+    : ['Orange stations are where the thief could be.', 'Land on the thief to make the arrest. Surround the orange stations.', 'Short of clues? Check the cameras.', ''][game.steps.length - 1] ?? ''
 
   const thiefVisible = replay !== null ? route[replay] : you === 'thief' || game.result ? game.thief.at : game.steps.at(-1)?.seen || (game.lastSeen.turn === game.turn && game.phase === 'squad') ? game.lastSeen.at : null
   const choices = picked === null ? [] : moves.filter((m) => m.to === picked)
