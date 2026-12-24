@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { exitsOpen, type Game } from './game/engine'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { exitsOpen, LAST_TURN, type Game } from './game/engine'
 import type { CityMap, Edge, LabelSide, Station } from './game/map'
 import { mapOf } from './game/maps'
 
@@ -49,7 +49,6 @@ function draw(m: CityMap) {
     water: m.water.map(curve),
     routes: [...m.edges].sort((p, q) => ORDER[p.ride] - ORDER[q.ride]).map((e) => ({ ...e, d: edgePath(m, e) })),
     hubs: new Set(m.stations.filter((s) => m.links[s.id].some((l) => l.ride === 'tube')).map((s) => s.id)),
-    stops: new Set(m.stations.filter((s) => m.links[s.id].some((l) => l.ride === 'bus')).map((s) => s.id)),
   }
 }
 const drawing = (m: CityMap) => {
@@ -83,19 +82,26 @@ function Label({ station, gap, marked }: { station: Station; gap: number; marked
   )
 }
 
+const GEM = 'M0-12L-20-34L-12-47H12L20-34Z'
+const SHIELD = 'M0 19C-12 13-16 5-16-12Q-7-12 0-18Q7-12 16-12C16 5 12 13 0 19Z'
+
+/** A padlock, centred on 0,0. */
+const Lock = () => <g className="icon"><rect x={-5} y={-1} width={10} height={7} rx={1} /><path d="M-3-1V-4A3 3 0 0 1 3-4V-1" /></g>
+
 /** The map key: lines on the left, and on request what every mark on the map means. */
 function Key({ open, onToggle, thief, metro }: { open: boolean; onToggle: () => void; thief: boolean; metro: string }) {
   return (
     <div className={`key-card${open ? ' open' : ''}`}>
       {open && (
         <dl>
-          <dt><svg viewBox="-24 -24 48 48"><path className="gem" d="M0 10L-16-8L-10-18H10L16-8Z" /></svg></dt><dd>Treasure and its value. Stealing it sets off an alarm.</dd>
-          <dt><svg viewBox="-24 -24 48 48"><rect className="pill" x={-22} y={-10} width={44} height={20} rx={10} /></svg></dt><dd>Getaway. Grey and locked until the thief has 3 treasures, then green.</dd>
-          <dt><svg viewBox="-24 -24 48 48"><path className="shield" d="M0 17C-11 12-14 4-14-11Q-6-11 0-16Q6-11 14-11C14 4 11 12 0 17Z" /></svg></dt><dd>Detective. Lands on the thief to make an arrest. Can't take the ferry.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><path className="gem" transform="translate(0 28)" d={GEM} /></svg></dt><dd>Treasure and its value. Stealing it sets off an alarm.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><circle className="lock" r={14} /><Lock /></svg></dt><dd>Getaway. Locked until the thief has 3 treasures, then it turns green and shows its name.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><path className="shield" d={SHIELD} /></svg></dt><dd>Detective. Lands on the thief to make an arrest. Can't take the ferry.</dd>
           <dt><svg viewBox="-24 -24 48 48"><circle className="glow" r={18} /></svg></dt><dd>{thief ? 'Where the police think you could be.' : 'Where the thief could be. Brighter is likelier.'}</dd>
           {thief
-            ? <><dt><svg viewBox="-24 -24 48 48"><circle className="danger" r={16} /></svg></dt><dd>Danger: a detective could reach this station next turn.</dd></>
+            ? <><dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={15} /><path className="danger" transform="translate(13 -12) scale(.55)" d={SHIELD} /></svg></dt><dd>Danger: a detective could reach this station next turn.</dd></>
             : <><dt><svg viewBox="-24 -24 48 48"><circle className="seen" r={16} /></svg></dt><dd>Where the thief was last seen.</dd></>}
+          <dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={15} /></svg></dt><dd>Somewhere you can move now. Point at or tap any other station to see its lines.</dd>
         </dl>
       )}
       <ul className="legend" aria-label="Lines"><li className="cab">Cab: next stop</li><li className="bus">Bus: further</li><li className="tube">{metro}: furthest</li><li className="ferry">Ferry: thief only</li></ul>
@@ -120,12 +126,13 @@ export interface BoardProps {
 export function Board({ game, legal, origin, picked, aiming, showBelief, trail, thiefAt, still = false, onPick }: BoardProps) {
   const map = mapOf(game)
   const STATIONS = map.stations
-  const { routes: ROUTES, hubs: HUBS, stops: STOPS } = drawing(map)
+  const { routes: ROUTES, hubs: HUBS } = drawing(map)
   const pos = (station: number) => ({ transform: `translate(${STATIONS[station].x}px, ${STATIONS[station].y}px)` })
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 1000, h: 700 })
   const [view, setView] = useState<View | null>(null) // null means "show the whole map"
   const [keyOpen, setKeyOpen] = useState(false)
+  const [peek, setPeek] = useState<number | null>(null) // the station whose lines are lit up
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const dragged = useRef(false)
 
@@ -216,7 +223,12 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
   }
   const up = (e: PointerEvent) => { pointers.current.delete(e.pointerId) }
 
-  const pick = (s: number) => { if (!dragged.current) onPick(s) }
+  const pick = (s: number) => { if (!dragged.current) { setPeek(null); onPick(s) } }
+  // A mouse lights up a station's lines by pointing at it; a finger by tapping one it can't move to.
+  const peeking = (s: number) => ({
+    onPointerEnter: (e: PointerEvent) => { if (e.pointerType === 'mouse' && !pointers.current.size) setPeek(s) },
+    onPointerLeave: (e: PointerEvent) => { if (e.pointerType === 'mouse') setPeek(null) },
+  })
   const key = (e: KeyboardEvent, s: number) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(s) }
   }
@@ -229,23 +241,37 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
   const open = exitsOpen(game)
   const isThief = game.role === 'thief'
   const h = v.w / aspect
+  const usable = ROUTES.filter((r) => isThief || r.ride !== 'ferry')
+  const hot = origin === null || aiming ? [] : usable.filter((r) => (r.a === origin && live.has(r.b)) || (r.b === origin && live.has(r.a)))
+  const peeked = peek === null || still || aiming || trail ? [] : usable.filter((r) => r.a === peek || r.b === peek)
+  const near = new Set(peeked.flatMap((r) => [r.a, r.b]))
+  // Names worth reading now are bright. The rest stay on the map, but quietly.
+  const matters = (s: number) => legalSet.has(s) || occupied.has(s) || near.has(s) || game.exits.some((e) => e.at === s) || game.treasures.some((t) => t.at === s && !t.taken)
+  // The sky darkens from dusk at 9pm to midnight.
+  const night = { '--night': `${Math.round(((game.turn - 1) / LAST_TURN) * 100)}%` } as CSSProperties
 
   return (
-    <div className="board" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}>
+    <div className={`board${hot.length ? ' choosing' : ''}${aiming ? ' aiming' : ''}`} style={night} ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}>
       <svg viewBox={`${v.cx - v.w / 2} ${v.cy - h / 2} ${v.w} ${h}`} role="group" aria-label={`Map of ${map.name}`}>
+        <defs>
+          <radialGradient id="glow"><stop className="glow-in" offset="0" /><stop className="glow-mid" offset=".45" /><stop className="glow-out" offset="1" /></radialGradient>
+        </defs>
         <Streets map={map} />
 
         {showBelief && game.belief.map((w, s) => w > 0 && (
-          <circle key={s} className="belief" cx={STATIONS[s].x} cy={STATIONS[s].y} r={22 + 16 * Math.sqrt(w / topBelief)} opacity={0.22 + 0.4 * (w / topBelief)} />
+          <circle key={s} className="belief" cx={STATIONS[s].x} cy={STATIONS[s].y} r={38 + 24 * Math.sqrt(w / topBelief)} opacity={0.5 + 0.5 * (w / topBelief)} />
         ))}
 
-        {origin !== null && !aiming && ROUTES.filter((r) => (r.a === origin && live.has(r.b)) || (r.b === origin && live.has(r.a)))
-          .filter((r) => isThief || r.ride !== 'ferry')
-          .map((r, i) => <path key={i} className={`route hot ${r.ride}`} d={r.d} />)}
+        {peeked.map((r, i) => <path key={i} className={`route peek ${r.ride}`} d={r.d} />)}
+        {hot.map((r, i) => <path key={i} className={`route hot ${r.ride}`} d={r.d} />)}
 
         {trail && trail.length > 1 && (
           <polyline className="trail" points={trail.map((s) => `${STATIONS[s].x},${STATIONS[s].y}`).join(' ')} />
         )}
+
+        {!still && <g aria-hidden="true">{STATIONS.map((s) => !legalSet.has(s.id) && (
+          <circle key={s.id} className="hit" cx={s.x} cy={s.y} r={18} {...peeking(s.id)} onClick={() => { if (!dragged.current) setPeek(peek === s.id ? null : s.id) }} />
+        ))}</g>}
 
         {STATIONS.map((s) => {
           const can = legalSet.has(s.id)
@@ -253,18 +279,18 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
           return (
             <g
               key={s.id}
-              className={`station${HUBS.has(s.id) ? ' hub' : ''}${STOPS.has(s.id) ? ' stop' : ''}${can ? ' can' : ''}${picked === s.id ? ' picked' : ''}`}
+              className={`station${HUBS.has(s.id) ? ' hub' : ''}${matters(s.id) ? ' matters' : ''}${can ? ' can' : ''}${picked === s.id ? ' picked' : ''}`}
               style={pos(s.id)}
               {...(can ? {
                 role: 'button', tabIndex: 0, 'data-station': s.name,
                 'aria-label': aiming ? `Sweep cameras around ${s.name}` : `Move to ${s.name}${reach ? ', within reach of a detective' : ''}`,
-                onClick: () => pick(s.id), onKeyDown: (e: KeyboardEvent) => key(e, s.id),
+                onClick: () => pick(s.id), onKeyDown: (e: KeyboardEvent) => key(e, s.id), ...peeking(s.id),
               } : {})}
             >
               {can && <circle className="hit" r={aiming ? 24 : 30} />}
               {can && !aiming && <circle className="halo" r={17} />}
-              {reach && <circle className="reach" r={23} />}
-              <circle className="dot" r={HUBS.has(s.id) ? 9 : 7} />
+              <circle className="dot" r={can && aiming ? 8 : HUBS.has(s.id) ? 7 : 4.5} />
+              {reach && <path className="reach" transform="translate(15 -14) scale(.55)" d={SHIELD} />}
               <Label station={s} gap={can && !aiming ? 22 : occupied.has(s.id) ? 21 : 11} marked={marked.has(s.id)} />
             </g>
           )
@@ -276,12 +302,12 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
           const dx = st.x - w / 2 < -20 ? w / 2 - st.x - 20 : st.x + w / 2 > 1220 ? 1220 - w / 2 - st.x : 0
           return (
             <g key={e.at} className={`exit${open ? ' open' : ''}`} style={pos(e.at)} aria-label={`Getaway at ${st.name}: ${e.name}, ${open ? 'open' : 'opens after 3 thefts'}`}>
-              <g transform={`translate(${dx} ${st.y < 60 ? 50 : -30})`}>
-                <rect x={-w / 2} y={-14} width={w} height={27} rx={13.5} />
-                {open
-                  ? <path className="icon" transform={`translate(${-w / 2 + 16} 0)`} d="M-6 0H6M1-5L6 0L1 5" />
-                  : <g className="icon" transform={`translate(${-w / 2 + 16} 0)`}><rect x={-5} y={-1} width={10} height={7} rx={1} /><path d="M-3-1V-4A3 3 0 0 1 3-4V-1" /></g>}
-                <text x={10} y={5}>{e.name}</text>
+              <g transform={`translate(${open ? dx : 0} ${st.y < 60 ? 50 : -31})`}>
+                {open ? <>
+                  <rect x={-w / 2} y={-14} width={w} height={27} rx={13.5} />
+                  <path className="icon" transform={`translate(${-w / 2 + 16} 0)`} d="M-6 0H6M1-5L6 0L1 5" />
+                  <text x={10} y={5}>{e.name}</text>
+                </> : <><circle className="lock" r={13} /><Lock /></>}
               </g>
             </g>
           )
@@ -289,8 +315,8 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
 
         {game.treasures.map((t) => (
           <g key={t.at} className={`treasure${t.taken ? ' taken' : ''}`} style={pos(t.at)} aria-label={`${t.name}, £${t.value} million, ${STATIONS[t.at].name}${t.taken ? ', stolen' : ''}`}>
-            <path d="M0-12L-20-34L-12-47H12L20-34Z" />
-            <text y={-28}>{t.taken ? '✕' : `£${t.value}m`}</text>
+            <path d={GEM} />
+            {!t.taken && <text y={-28}>£{t.value}m</text>}
           </g>
         ))}
 
@@ -300,7 +326,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
 
         {game.squad.map((s, i) => (
           <g key={i} className={`cop${!isThief && game.phase === 'squad' && i === game.cursor ? ' active' : ''}`} style={pos(s)} aria-label={`Detective ${i + 1} at ${STATIONS[s].name}`}>
-            <path d="M0 19C-12 13-16 5-16-12Q-7-12 0-18Q7-12 16-12C16 5 12 13 0 19Z" />
+            <path d={SHIELD} />
             <text y={6}>{i + 1}</text>
           </g>
         ))}
