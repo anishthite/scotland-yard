@@ -97,7 +97,8 @@ function Key({ open, onToggle, thief, metro }: { open: boolean; onToggle: () => 
           <dt><svg viewBox="-24 -24 48 48"><path className="gem" transform="translate(0 28)" d={GEM} /></svg></dt><dd>Treasure and its value. Stealing it sets off an alarm.</dd>
           <dt><svg viewBox="-24 -24 48 48"><circle className="lock" r={14} /><Lock /></svg></dt><dd>Getaway. Locked until the thief has 3 treasures, then it turns green and shows its name.</dd>
           <dt><svg viewBox="-24 -24 48 48"><path className="shield" d={SHIELD} /></svg></dt><dd>Detective. Lands on the thief to make an arrest. Can't take the ferry.</dd>
-          <dt><svg viewBox="-24 -24 48 48"><circle className="glow" r={18} /></svg></dt><dd>{thief ? 'Where the police think you could be.' : 'Where the thief could be. Brighter is likelier.'}</dd>
+          <dt><svg viewBox="-24 -24 48 48">{thief ? <circle className="glow" r={18} /> : <circle className="suspect" r={11} />}</svg></dt><dd>{thief ? 'Where the police think you could be.' : 'The thief could be here. Bigger is likelier. No orange means the thief is not there.'}</dd>
+          {!thief && <><dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={17} /><circle className="suspect" r={11} /></svg></dt><dd>The thief could be here and this detective can get there now.</dd></>}
           {thief
             ? <><dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={15} /><path className="danger" transform="translate(13 -12) scale(.55)" d={SHIELD} /></svg></dt><dd>Danger: a detective could reach this station next turn.</dd></>
             : <><dt><svg viewBox="-24 -24 48 48"><circle className="seen" r={16} /></svg></dt><dd>Where the thief was last seen.</dd></>}
@@ -258,7 +259,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
         </defs>
         <Streets map={map} />
 
-        {showBelief && game.belief.map((w, s) => w > 0 && (
+        {showBelief && isThief && game.belief.map((w, s) => w > 0 && (
           <circle key={s} className="belief" cx={STATIONS[s].x} cy={STATIONS[s].y} r={38 + 24 * Math.sqrt(w / topBelief)} opacity={0.5 + 0.5 * (w / topBelief)} />
         ))}
 
@@ -275,21 +276,23 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
 
         {STATIONS.map((s) => {
           const can = legalSet.has(s.id)
+          // For the squad, every station the thief could be at is a solid orange dot, bigger where it is likelier.
+          const odds = showBelief && !isThief && thiefAt !== s.id ? game.belief[s.id] / topBelief : 0
           const reach = can && isThief && !aiming && game.squad.some((d) => map.dist[d][s.id] <= 1)
           return (
             <g
               key={s.id}
-              className={`station${HUBS.has(s.id) ? ' hub' : ''}${matters(s.id) ? ' matters' : ''}${can ? ' can' : ''}${picked === s.id ? ' picked' : ''}`}
+              className={`station${HUBS.has(s.id) ? ' hub' : ''}${matters(s.id) ? ' matters' : ''}${odds > 0 ? ' maybe' : ''}${can ? ' can' : ''}${picked === s.id ? ' picked' : ''}`}
               style={pos(s.id)}
               {...(can ? {
                 role: 'button', tabIndex: 0, 'data-station': s.name,
-                'aria-label': aiming ? `Sweep cameras around ${s.name}` : `Move to ${s.name}${reach ? ', within reach of a detective' : ''}`,
+                'aria-label': aiming ? `Sweep cameras around ${s.name}` : `Move to ${s.name}${reach ? ', within reach of a detective' : ''}${odds > 0 ? ', the thief could be here' : ''}`,
                 onClick: () => pick(s.id), onKeyDown: (e: KeyboardEvent) => key(e, s.id), ...peeking(s.id),
               } : {})}
             >
               {can && <circle className="hit" r={aiming ? 24 : 30} />}
               {can && !aiming && <circle className="halo" r={17} />}
-              <circle className="dot" r={can && aiming ? 8 : HUBS.has(s.id) ? 7 : 4.5} />
+              <circle className="dot" r={odds > 0 ? 7 + 4 * Math.sqrt(odds) : can && aiming ? 8 : HUBS.has(s.id) ? 7 : 4.5} />
               {reach && <path className="reach" transform="translate(15 -14) scale(.55)" d={SHIELD} />}
               <Label station={s} gap={can && !aiming ? 22 : occupied.has(s.id) ? 21 : 11} marked={marked.has(s.id)} />
             </g>
@@ -321,7 +324,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
         ))}
 
         {!isThief && !trail && !game.result && thiefAt !== game.lastSeen.at && (
-          <g className="ghost" style={pos(game.lastSeen.at)}><circle r={19} /><text x={22} y={-16}>last seen</text></g>
+          <g className="ghost" style={pos(game.lastSeen.at)}><circle r={19} /><text y={-32} textAnchor="middle">last seen</text></g>
         )}
 
         {game.squad.map((s, i) => (

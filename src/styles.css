@@ -39,7 +39,9 @@ ol, ul { list-style: none; padding: 0; }
 .station.can { cursor: pointer; outline: none; pointer-events: auto; }
 .station .halo { fill: #fff; stroke: var(--land); stroke-width: 3; }
 .station.can .dot { fill: var(--ink); stroke: none; } .station.can.hub .dot { fill: var(--tube); }
-.board.aiming .station.can .dot { fill: #fff; stroke: var(--land); stroke-width: 2; } .board.aiming .station.can:is(:hover, :focus-visible) .dot { fill: var(--gold); }
+.station.maybe .dot { fill: var(--thief); stroke: #ffd3c5; stroke-width: 2; } .station.maybe:not(.matters) text { fill: #ffc2ad; }
+.station.can.maybe .dot { fill: var(--thief); stroke: none; }
+.board.aiming .station.can:not(.maybe) .dot { fill: #fff; stroke: var(--land); stroke-width: 2; } .board.aiming .station.can:is(:hover, :focus-visible) .dot { fill: var(--gold); }
 .station .reach { fill: var(--bus); stroke: #fff; stroke-width: 4; }
 .station.can text { font-size: 16px; }
 .station.can:hover .halo, .station.can:focus-visible .halo, .station.picked .halo { fill: var(--gold); }
@@ -70,7 +72,7 @@ ol, ul { list-style: none; padding: 0; }
 .key-card button { min-height: 32px; margin-top: 2px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .key-card dl { display: grid; grid-template-columns: 34px 1fr; gap: 6px 8px; align-items: center; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #33426c; }
 .key-card dt svg { width: 34px; height: 34px; display: block; }
-.key-card .gem { fill: var(--gold); } .key-card .shield { fill: #cfe0ff; } .key-card .spot { fill: #fff; }
+.key-card .gem { fill: var(--gold); } .key-card .shield { fill: #cfe0ff; } .key-card .spot { fill: #fff; } .key-card .suspect { fill: var(--thief); }
 .key-card .glow { fill: var(--thief); opacity: .6; } .key-card .danger { fill: var(--bus); stroke: #fff; stroke-width: 4; }
 .key-card .seen { fill: none; stroke: #ff9a7a; stroke-width: 3; stroke-dasharray: 5 5; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; }
