@@ -102,7 +102,7 @@ function Key({ open, onToggle, thief, metro }: { open: boolean; onToggle: () => 
           {thief
             ? <><dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={15} /><path className="danger" transform="translate(13 -12) scale(.55)" d={SHIELD} /></svg></dt><dd>Danger: a detective could reach this station next turn.</dd></>
             : <><dt><svg viewBox="-24 -24 48 48"><circle className="seen" r={16} /></svg></dt><dd>Where the thief was last seen.</dd></>}
-          <dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={15} /></svg></dt><dd>Somewhere you can move now. Point at or tap any other station to see its lines.</dd>
+          <dt><svg viewBox="-24 -24 48 48"><circle className="spot" r={15} /></svg></dt><dd>Somewhere you can move now. Point at it to see where its lines go next.</dd>
         </dl>
       )}
       <ul className="legend" aria-label="Lines"><li className="cab">Cab: next stop</li><li className="bus">Bus: further</li><li className="tube">{metro}: furthest</li><li className="ferry">Ferry: thief only</li></ul>
@@ -225,7 +225,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
   const up = (e: PointerEvent) => { pointers.current.delete(e.pointerId) }
 
   const pick = (s: number) => { if (!dragged.current) { setPeek(null); onPick(s) } }
-  // A mouse lights up a station's lines by pointing at it; a finger by tapping one it can't move to.
+  // Pointing at a station you can move to lights up the lines leaving it.
   const peeking = (s: number) => ({
     onPointerEnter: (e: PointerEvent) => { if (e.pointerType === 'mouse' && !pointers.current.size) setPeek(s) },
     onPointerLeave: (e: PointerEvent) => { if (e.pointerType === 'mouse') setPeek(null) },
@@ -244,7 +244,7 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
   const h = v.w / aspect
   const usable = ROUTES.filter((r) => isThief || r.ride !== 'ferry')
   const hot = origin === null || aiming ? [] : usable.filter((r) => (r.a === origin && live.has(r.b)) || (r.b === origin && live.has(r.a)))
-  const peeked = peek === null || still || aiming || trail ? [] : usable.filter((r) => r.a === peek || r.b === peek)
+  const peeked = peek === null || !live.has(peek) || aiming || trail ? [] : usable.filter((r) => r.a === peek || r.b === peek)
   const near = new Set(peeked.flatMap((r) => [r.a, r.b]))
   // Names worth reading now are bright. The rest stay on the map, but quietly.
   const matters = (s: number) => legalSet.has(s) || occupied.has(s) || near.has(s) || game.exits.some((e) => e.at === s) || game.treasures.some((t) => t.at === s && !t.taken)
@@ -269,10 +269,6 @@ export function Board({ game, legal, origin, picked, aiming, showBelief, trail, 
         {trail && trail.length > 1 && (
           <polyline className="trail" points={trail.map((s) => `${STATIONS[s].x},${STATIONS[s].y}`).join(' ')} />
         )}
-
-        {!still && <g aria-hidden="true">{STATIONS.map((s) => !legalSet.has(s.id) && (
-          <circle key={s.id} className="hit" cx={s.x} cy={s.y} r={18} {...peeking(s.id)} onClick={() => { if (!dragged.current) setPeek(peek === s.id ? null : s.id) }} />
-        ))}</g>}
 
         {STATIONS.map((s) => {
           const can = legalSet.has(s.id)
