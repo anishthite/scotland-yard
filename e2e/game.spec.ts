@@ -82,6 +82,15 @@ test('every map can be picked and played', async ({ page }) => {
   }
 })
 
+test('pointing at a station lights up the lines leaving it', async ({ page }) => {
+  await page.getByRole('button', { name: /Play the thief/ }).click()
+  await expect(page.locator('.route.peek')).toHaveCount(0)
+  await page.locator('[data-station] .halo').first().hover()
+  await expect(page.locator('.route.peek').first()).toBeVisible()
+  await page.locator('.clock').hover()
+  await expect(page.locator('.route.peek')).toHaveCount(0)
+})
+
 test('the log and turn order say what is going on', async ({ page }) => {
   await page.getByRole('button', { name: /Play the thief/ }).click()
   await expect(page.getByRole('list', { name: 'Turn order' })).toContainText('You')

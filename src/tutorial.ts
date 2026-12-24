@@ -52,7 +52,7 @@ export const THIEF_LESSON: Lesson = {
   steps: [
     {
       title: 'You are the thief',
-      text: "It's 9pm and you're at Soho (the orange mask). Steal 3 treasures, then escape through a getaway before midnight. Two detectives (the dark shields) are out to stop you.",
+      text: "It's 9pm and you're at Soho (the orange mask). Steal 3 treasures, then escape through a getaway before midnight. Two detectives (the numbered shields) are out to stop you.",
     },
     {
       title: 'Treasures and getaways',
@@ -61,12 +61,12 @@ export const THIEF_LESSON: Lesson = {
     },
     {
       title: 'Take a cab',
-      text: 'Ringed stations are where you can go. Cabs (thin grey lines) go one stop. Tap Covent Garden to cab there and steal the Opera Tiara.',
+      text: 'White stations are where you can go. Cabs (thin pale lines) go one stop. Tap Covent Garden to cab there and steal the Opera Tiara.',
       expect: { to: 'Covent Garden', ride: 'cab' },
     },
     {
       title: 'The alarm went off',
-      text: 'Stealing sets off an alarm, so the police know exactly where you are. The detectives just moved closer: see "What happened". A red dashed ring means a detective can reach that station next turn.',
+      text: 'Stealing sets off an alarm, so the police know exactly where you are. The detectives just moved closer: see "What happened". A small police badge on a station means a detective can reach it next turn.',
       focus: 'log',
     },
     {
@@ -88,7 +88,7 @@ export const THIEF_LESSON: Lesson = {
     },
     {
       title: 'Getaways are open',
-      text: 'Three treasures: every getaway badge turned green. Use your second move on the ferry (dotted line on the river), which only thieves can take. Sail to Greenwich.',
+      text: 'Three treasures: every getaway padlock turned into a green sign. Use your second move on the ferry (dotted line on the river), which only thieves can take. Sail to Greenwich.',
       expect: { to: 'Greenwich', ride: 'ferry' },
     },
     {

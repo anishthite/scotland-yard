@@ -41,7 +41,7 @@ function Rules({ onClose }: { onClose: () => void }) {
         <p><b>Squad:</b> land a detective on the thief, or hold out until midnight. The thief is also caught if every way out is blocked.</p>
         <h3>Getting around</h3>
         <ul className="rides">
-          <li><i className="ride cab">Cab</i> one stop, along the thin grey lines.</li>
+          <li><i className="ride cab">Cab</i> one stop, along the thin pale lines.</li>
           <li><i className="ride bus">Bus</i> further, along the red lines.</li>
           <li><i className="ride tube">Tube</i> furthest, between blue stations. Each city has its own name for it: Subway, Métro, BART.</li>
           <li><i className="ride ferry">Ferry</i> along the river. Thief only.</li>
@@ -172,9 +172,9 @@ function TurnOrder({ game }: { game: Game }) {
   const thiefNow = game.phase === 'thief'
   return (
     <ol className="order" aria-label="Turn order">
-      <li className={`thief${thiefNow ? ' now' : ' done'}`}>{game.role === 'thief' ? 'You' : 'Thief'}{game.thief.dashing ? ' (2nd)' : ''}</li>
+      <li className={`thief${thiefNow ? ' now' : ''}`}>{game.role === 'thief' ? 'You' : 'Thief'}{game.thief.dashing ? ' (2nd)' : ''}</li>
       {game.squad.map((_, i) => (
-        <li key={i} className={`cop${!thiefNow && game.cursor === i ? ' now' : !thiefNow && game.cursor > i ? ' done' : ''}`}>Det {i + 1}</li>
+        <li key={i} className={`cop${!thiefNow && game.cursor === i ? ' now' : !thiefNow && game.cursor > i ? ' done' : ''}`} aria-label={`Detective ${i + 1}`}>{i + 1}</li>
       ))}
     </ol>
   )
@@ -351,7 +351,7 @@ function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
     ? (game.lastSeen.turn === game.turn && game.phase === 'squad') || game.steps.at(-1)?.seen ? `You know where the thief is: ${place(game.lastSeen.at)}.` : `The thief could be at any of ${spots} glowing station${spots === 1 ? '' : 's'}.`
     : prefs.belief ? `The police think you could be at ${spots} place${spots === 1 ? '' : 's'}.` : ''
   const tip = !beginner || !myTurn ? '' : you === 'thief'
-    ? ['Tap a ringed station to travel there. Yellow gems are treasures.', 'The orange glow is where the police think you could be. The more spread out, the better.', 'A red dashed ring means a detective could reach that station next turn.', 'Smoke hides how you travelled, so the glow spreads further.'][game.steps.length] ?? ''
+    ? ['Tap a white station to travel there. Yellow gems are treasures.', 'The orange glow is where the police think you could be. The more spread out, the better.', 'A small police badge on a station means a detective could reach it next turn.', 'Smoke hides how you travelled, so the glow spreads further.'][game.steps.length] ?? ''
     : ['The orange glow shows where the thief could be.', 'Land on the thief to make the arrest. Surround the glow.', 'Short of clues? Check the cameras.', ''][game.steps.length - 1] ?? ''
 
   const thiefVisible = replay !== null ? route[replay] : you === 'thief' || game.result ? game.thief.at : game.steps.at(-1)?.seen || (game.lastSeen.turn === game.turn && game.phase === 'squad') ? game.lastSeen.at : null
@@ -375,7 +375,7 @@ function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
               {news && <p className="news">{news}</p>}
               {!expected && <button className="key main" onClick={() => { unlockSound(); setStepAt(stepAt + 1) }}>Next</button>}
               {expected && !geared && <p className="hint">First turn on {expected.smoke && !smoke ? 'Smoke' : 'Dash'} in the panel{window.innerWidth > 800 ? ' on the right' : ' below'}.</p>}
-            </> : <><b>The detectives are moving</b><p>Watch the dark shields. Each one moves once per turn.</p></>}
+            </> : <><b>The detectives are moving</b><p>Watch the numbered shields. Each one moves once per turn.</p></>}
           </div>
         )}
         {!lesson && !game.result && (
@@ -439,6 +439,10 @@ function Play({ initial, lesson, prefs, onPrefs, onHome, onStart }: {
         </div>
         <section className={`loot${step?.focus === 'loot' ? ' coach-focus' : ''}`}>
           <h2>{you === 'thief' ? 'Your haul' : 'Stolen'} <b>£{haul(game)}m</b></h2>
+          <ol className="goal" aria-label={`${loot} stolen, ${LOOT_NEEDED} needed to open the getaways`}>
+            {Array.from({ length: LOOT_NEEDED }, (_, i) => <li key={i} className={loot > i ? 'got' : ''}><svg viewBox="-22 -49 44 39" aria-hidden="true"><path d="M0-12L-20-34L-12-47H12L20-34Z" /></svg></li>)}
+            <li className={`way${open ? ' got' : ''}`}>{open ? 'Getaways open' : 'Getaway'}</li>
+          </ol>
           <ul>
             {game.treasures.map((t) => (
               <li key={t.at} className={t.taken ? 'taken' : ''}><span>{t.name}<small>{place(t.at)}</small></span><b>{t.taken ? 'Taken' : `£${t.value}m`}</b></li>
