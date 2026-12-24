@@ -9,7 +9,7 @@ A single-player heist and chase game across six cities: London, New York, San Fr
 The thief has from 9pm to midnight (18 turns) to steal three of five treasures and reach a getaway. Staying for a fourth or fifth is worth more. Detectives win by landing on the thief, or by holding out until midnight.
 
 - **Travel:** cabs go next door, buses go further, the tube goes furthest. Only the thief can take the ferry.
-- **What the police know:** how the thief travelled, but not where to. A theft sets off an alarm, and city cameras spot the thief on every hour (turns 6, 12 and 18). The orange glow shows everywhere the thief could be.
+- **What the police know:** how the thief travelled, but not where to. A theft sets off an alarm, and city cameras spot the thief on every hour (turns 6, 12 and 18). Orange on the map shows everywhere the thief could be: a glow when you play the thief, solid dots when you run the squad.
 - **Thief's kit:** Smoke hides how you travelled. Dash is two moves in one turn.
 - **Squad's kit:** Cameras check one station and its neighbours. The helicopter finds the thief outright.
 
